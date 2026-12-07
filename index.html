@@ -228,7 +228,7 @@ async function vBank(){
     </div>
     <p style="color:var(--mut2);font-size:12px;margin:12px 0">Records only. The money sits in your M-Pesa till, never here.</p>
     ${rows.length?rows.map(r=>`<div class="card"><h3>${r.status==='paid'?'✓ KSh '+fmt(r.amount):r.status==='failed'?'✗ Not paid':'… Waiting'}</h3>
-      <div class="meta">📞 ${e(r.phone)}${r.receipt?'<br>M-Pesa '+e(r.receipt):''}${r.reason?'<br>'+e(r.reason):''}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')
+      <div class="meta">${r.code?'<b style="font-family:var(--mono)">'+e(r.code)+'</b><br>':''}📞 ${e(r.phone)}${r.receipt?'<br>M-Pesa '+e(r.receipt):''}${r.reason?'<br>'+e(r.reason):''}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')
       :'<div class="empty">No payments yet. The first KSh 1 will show here.</div>'}`;
   }catch(err){ el.innerHTML='<h1>Boma Bank</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
 }

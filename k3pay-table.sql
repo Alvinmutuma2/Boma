@@ -6,9 +6,13 @@ create table if not exists public.k3_payments (
   amount      numeric not null default 1,
   status      text not null default 'waiting',  -- waiting | paid | failed
   receipt     text,
+  code        text unique,               -- K3 access code, made after M-Pesa confirms
   reason      text,
   created_at  timestamptz not null default now(),
   done_at     timestamptz
 );
 -- Locked: only the k3pay function (service role) can read or write it.
 alter table public.k3_payments enable row level security;
+
+-- If you already ran the first version, this adds the code column:
+alter table public.k3_payments add column if not exists code text unique;
