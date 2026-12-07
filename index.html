@@ -69,7 +69,7 @@ let sb=null; try{ sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKe
 let S=load();
 function load(){try{return JSON.parse(sessionStorage.getItem('boma'))||{}}catch(e){return{}}}
 function save(){try{sessionStorage.setItem('boma',JSON.stringify(S))}catch(e){}}
-const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox']];
+const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Boma Bank']];
 const fmt=n=>Number(n||0).toLocaleString('en-KE');
 
 async function A(fn,extra){ const {data,error}=await sb.rpc(fn,Object.assign({secret:S.secret},extra||{})); if(error)throw error; return data; }
@@ -96,7 +96,7 @@ function render(){
   const t=S.tab||'overview';
   document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
-  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox}[t]||vOverview)();
+  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank}[t]||vOverview)();
 }
 
 function renderLogin(){
@@ -210,6 +210,27 @@ async function vListings(){
     }).join('');
     document.querySelectorAll('[data-renew]').forEach(b=>b.onclick=async()=>{ b.textContent='…'; try{ await A('admin_renew',{l_id:b.dataset.renew}); vListings(); }catch(e){ alert(e.message||e); } });
   }catch(e){ el.innerHTML='<h1>Listings</h1><div class="err">'+(e.message||e)+'</div>'; }
+}
+
+async function vBank(){
+  const el=document.getElementById('scr'); el.innerHTML='<h1>Boma Bank</h1><div class="empty">Loading…</div>';
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  try{
+    const rows=await A('admin_bank');
+    const paid=rows.filter(r=>r.status==='paid'), total=paid.reduce((a,r)=>a+Number(r.amount||0),0);
+    const today=new Date().toDateString(), tod=paid.filter(r=>new Date(r.created_at).toDateString()===today);
+    el.innerHTML=`<h1>Boma Bank</h1>
+    <div class="grid">
+      <div class="tile a"><div class="n">KSh ${fmt(total)}</div><div class="l">landed in your till</div></div>
+      <div class="tile c"><div class="n">${fmt(paid.length)}</div><div class="l">joined (paid)</div></div>
+      <div class="tile b"><div class="n">${fmt(tod.length)}</div><div class="l">joined today</div></div>
+      <div class="tile d"><div class="n">${fmt(rows.length-paid.length)}</div><div class="l">waiting / failed</div></div>
+    </div>
+    <p style="color:var(--mut2);font-size:12px;margin:12px 0">Records only. The money sits in your M-Pesa till, never here.</p>
+    ${rows.length?rows.map(r=>`<div class="card"><h3>${r.status==='paid'?'✓ KSh '+fmt(r.amount):r.status==='failed'?'✗ Not paid':'… Waiting'}</h3>
+      <div class="meta">📞 ${e(r.phone)}${r.receipt?'<br>M-Pesa '+e(r.receipt):''}${r.reason?'<br>'+e(r.reason):''}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')
+      :'<div class="empty">No payments yet. The first KSh 1 will show here.</div>'}`;
+  }catch(err){ el.innerHTML='<h1>Boma Bank</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
 }
 
 async function vInbox(){
