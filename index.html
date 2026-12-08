@@ -69,7 +69,7 @@ let sb=null; try{ sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKe
 let S=load();
 function load(){try{return JSON.parse(sessionStorage.getItem('boma'))||{}}catch(e){return{}}}
 function save(){try{sessionStorage.setItem('boma',JSON.stringify(S))}catch(e){}}
-const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Boma Bank']];
+const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Boma Bank'],['global','K3 Global']];
 const fmt=n=>Number(n||0).toLocaleString('en-KE');
 
 async function A(fn,extra){ const {data,error}=await sb.rpc(fn,Object.assign({secret:S.secret},extra||{})); if(error)throw error; return data; }
@@ -96,7 +96,7 @@ function render(){
   const t=S.tab||'overview';
   document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
-  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank}[t]||vOverview)();
+  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,global:vGlobal}[t]||vOverview)();
 }
 
 function renderLogin(){
@@ -231,6 +231,39 @@ async function vBank(){
       <div class="meta">${r.code?'<b style="font-family:var(--mono)">'+e(r.code)+'</b><br>':''}📞 ${e(r.phone)}${r.receipt?'<br>M-Pesa '+e(r.receipt):''}${r.reason?'<br>'+e(r.reason):''}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')
       :'<div class="empty">No payments yet. The first KSh 1 will show here.</div>'}`;
   }catch(err){ el.innerHTML='<h1>Boma Bank</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
+}
+
+async function vGlobal(){
+  const el=document.getElementById('scr'); el.innerHTML='<h1>K3 Global</h1><div class="empty">Loading…</div>';
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  try{
+    const rows=await A('admin_global_requests');
+    const open=rows.filter(r=>r.status!=='granted');
+    el.innerHTML=`<h1>K3 Global · $1,000,000</h1>
+    <p style="color:var(--mut2);font-size:13px;margin:0 0 12px">Requests come from k3nya.com/join. Send your bank wire details by email. Grant only after the wire has landed in your bank.</p>
+    <div class="card"><h3>Grant a green tick</h3>
+      <div class="meta">Buyer's email<br><input id="g-em" style="width:100%;padding:10px;margin:4px 0 8px;border-radius:8px;border:1px solid var(--line,#333);background:transparent;color:inherit" placeholder="buyer@company.com">
+      Bank wire reference<br><input id="g-ref" style="width:100%;padding:10px;margin:4px 0 8px;border-radius:8px;border:1px solid var(--line,#333);background:transparent;color:inherit;text-transform:uppercase" placeholder="From your bank statement"></div>
+      <div id="g-msg"></div>
+      <div class="row2"><button class="btn ok" id="g-go">Wire landed · Issue key</button></div></div>
+    <h3 style="margin:18px 0 8px">Requests · ${open.length} open</h3>
+    ${rows.length?rows.map(r=>`<div class="card"><h3>${r.status==='granted'?'✅ ':''}${e(r.company)}</h3>
+      <div class="meta">✉️ ${e(r.email)}${r.country?'<br>🌍 '+e(r.country):''}${r.note?'<br>'+e(r.note):''}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')} · ${e(r.status)}</span></div>
+      ${r.status!=='granted'?`<div class="row2"><a class="btn" href="mailto:${e(r.email)}?subject=${encodeURIComponent('K3 Global: bank wire details')}&body=${encodeURIComponent('Hello '+r.company+',\n\nThank you for requesting K3 Global.\n\nPrice: USD 1,000,000, one payment.\nBank: [YOUR BANK]\nAccount name: [ACCOUNT NAME]\nAccount number: [ACCOUNT NUMBER]\nSWIFT: [SWIFT CODE]\nReference: K3 GLOBAL '+r.company+'\n\nOnce the wire lands, we issue your key and your numbered green tick. You sign in at k3nya.com/join with this email and the key.\n\nThe K3nyan')}">Email wire details</a><button class="btn ok" data-fill="${e(r.email)}">Grant…</button></div>`:''}</div>`).join('')
+      :'<div class="empty">No requests yet. They arrive from the K3 Global button on k3nya.com/join.</div>'}`;
+    document.querySelectorAll('[data-fill]').forEach(b=>b.onclick=()=>{document.getElementById('g-em').value=b.dataset.fill;document.getElementById('g-ref').focus();window.scrollTo(0,0)});
+    let armed=false;
+    document.getElementById('g-go').onclick=async()=>{
+      const em=document.getElementById('g-em').value.trim(),ref=document.getElementById('g-ref').value.trim(),m=document.getElementById('g-msg'),b=document.getElementById('g-go');
+      if(!em||ref.length<4){m.innerHTML='<div class="err">Enter the buyer\'s email and the wire reference.</div>';return}
+      if(!armed){armed=true;b.textContent='Tap again: wire is in my bank';m.innerHTML='<div class="err" style="background:none">This can\'t be undone. Only confirm if the money has landed.</div>';setTimeout(()=>{armed=false;b.textContent='Wire landed · Issue key'},6000);return}
+      b.disabled=true;b.textContent='Issuing…';
+      try{const r=(await A('admin_global_grant',{buyer:em,wire_ref:ref}))[0]||{};
+        m.innerHTML=`<div class="card" style="border-color:#1db954"><h3>✅ Green tick № ${String(r.seat).padStart(3,'0')}</h3><div class="meta">Key: <b style="font-family:var(--mono)">${e(r.key)}</b><br>Send this key to ${e(em)}. They sign in at k3nya.com/join with their email and this key.</div></div>`;
+        b.textContent='Done';setTimeout(vGlobal,8000);
+      }catch(err){b.disabled=false;b.textContent='Wire landed · Issue key';armed=false;m.innerHTML='<div class="err">'+e(err.message||err)+'</div>'}
+    };
+  }catch(err){ el.innerHTML='<h1>K3 Global</h1><div class="err">'+e(err.message||err)+'</div>'; }
 }
 
 async function vInbox(){

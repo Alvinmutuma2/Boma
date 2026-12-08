@@ -1,0 +1,3 @@
+-- Applied to Supabase (migrations k3_global_requests, boma_global_requests_grant).
+-- Boma calls admin_global_requests(secret) and admin_global_grant(secret, buyer, wire_ref).
+-- See the live database for the exact definitions.
