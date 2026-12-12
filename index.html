@@ -212,25 +212,102 @@ async function vListings(){
   }catch(e){ el.innerHTML='<h1>Listings</h1><div class="err">'+(e.message||e)+'</div>'; }
 }
 
+// ---- BOMA BANK: the box. Confirmed money in, one key out. ----
+const FN=(CFG.supabaseUrl||'')+'/functions/v1/k3pay/';
+async function K(route,body){const r=await fetch(FN+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},body||{}))});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j;}
+const CUR=p=>p==='global'?'USD':'KSh';
+const money=(p,n)=>CUR(p)+' '+fmt(n);
+let toaAmt=null;
 async function vBank(){
   const el=document.getElementById('scr'); el.innerHTML='<h1>Boma Bank</h1><div class="empty">Loading…</div>';
   const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const who=p=>/^254\d{9}$/.test(p)?'0'+p.slice(3,6)+' '+p.slice(6,9)+' '+p.slice(9):p;
   try{
     const rows=await A('admin_bank');
-    const paid=rows.filter(r=>r.status==='paid'), total=paid.reduce((a,r)=>a+Number(r.amount||0),0);
-    const today=new Date().toDateString(), tod=paid.filter(r=>new Date(r.created_at).toDateString()===today);
+    // Confirmed = Paystack verified it. A grant typed into Boma by hand is not confirmed money.
+    const conf=rows.filter(r=>r.status==='paid'&&!String(r.id).startsWith('wire_')).sort((a,b)=>new Date(a.done_at||a.created_at)-new Date(b.done_at||b.created_at));
+    const hand=rows.filter(r=>r.status==='paid'&&String(r.id).startsWith('wire_'));
+    const stuck=rows.filter(r=>r.status==='waiting'||r.status==='settling');
+    const failed=rows.filter(r=>r.status==='failed');
+    const kes=conf.filter(r=>CUR(r.product)==='KSh').reduce((a,r)=>a+Number(r.amount||0),0);
+    const usd=conf.filter(r=>CUR(r.product)==='USD').reduce((a,r)=>a+Number(r.amount||0),0);
+    const today=new Date().toDateString(), tod=conf.filter(r=>new Date(r.done_at||r.created_at).toDateString()===today);
+    // one ticket per person, numbered in the order their first confirmed money landed
+    const T=new Map(); conf.forEach(r=>{if(!T.has(r.phone))T.set(r.phone,{phone:r.phone,no:T.size+1,first:r.done_at||r.created_at,pays:[]});T.get(r.phone).pays.push(r);});
+    const tickets=[...T.values()].reverse();
     el.innerHTML=`<h1>Boma Bank</h1>
+    <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">The box. Only money Paystack confirmed counts. One way in. One key out.</p>
     <div class="grid">
-      <div class="tile a"><div class="n">KSh ${fmt(total)}</div><div class="l">landed in your till</div></div>
-      <div class="tile c"><div class="n">${fmt(paid.length)}</div><div class="l">joined (paid)</div></div>
-      <div class="tile b"><div class="n">${fmt(tod.length)}</div><div class="l">joined today</div></div>
-      <div class="tile d"><div class="n">${fmt(rows.length-paid.length)}</div><div class="l">waiting / failed</div></div>
+      <div class="tile a"><div class="n">KSh ${fmt(kes)}</div><div class="l">confirmed in the box</div></div>
+      <div class="tile c"><div class="n">${fmt(T.size)}</div><div class="l">tickets (people)</div></div>
+      <div class="tile b"><div class="n">${fmt(tod.length)}</div><div class="l">confirmed today</div></div>
+      <div class="tile d"><div class="n">${fmt(stuck.length)}</div><div class="l">being checked</div></div>
     </div>
-    <p style="color:var(--mut2);font-size:12px;margin:12px 0">Records only. The money sits in your M-Pesa till, never here.</p>
-    ${rows.length?rows.map(r=>`<div class="card"><h3>${r.status==='paid'?'✓ KSh '+fmt(r.amount):r.status==='failed'?'✗ Not paid':'… Waiting'}</h3>
-      <div class="meta">${r.code?'<b style="font-family:var(--mono)">'+e(r.code)+'</b><br>':''}📞 ${e(r.phone)}${r.receipt?'<br>M-Pesa '+e(r.receipt):''}${r.reason?'<br>'+e(r.reason):''}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')
-      :'<div class="empty">No payments yet. The first KSh 1 will show here.</div>'}`;
+    ${usd?`<div class="card"><div class="meta">Plus <b>USD ${fmt(usd)}</b> confirmed by card.</div></div>`:''}
+    <p style="color:var(--mut2);font-size:12px;margin:10px 0 16px;line-height:1.5">Records only. The money sits in your Paystack balance until Paystack pays it out to you, or you press Toa.</p>
+    ${stuck.length?`<div class="card" style="border-color:var(--gold)"><h3>${stuck.length} payment${stuck.length>1?'s':''} not settled yet</h3><div class="meta">Paystack hasn't answered for these, or an old check got stuck. Ask Paystack again: anything it confirms moves into the box.</div><div id="rc-msg"></div><div class="row2"><button class="btn renew" id="rc">Re-check with Paystack</button></div></div>`:''}
+
+    <h3 style="margin:18px 0 8px">Toa · the only exit</h3>
+    <div id="toa"><div class="empty" style="padding:16px">Opening…</div></div>
+
+    <h3 style="margin:18px 0 8px">Tickets · ${T.size}</h3>
+    ${tickets.length?tickets.map(t=>{const sum={};t.pays.forEach(p=>{const c=CUR(p.product);sum[c]=(sum[c]||0)+Number(p.amount||0)});return `<div class="card"><h3>Ticket № ${String(t.no).padStart(3,'0')} · ${e(who(t.phone))}</h3>
+      <div class="meta">Put in: <b>${Object.entries(sum).map(([c,n])=>c+' '+fmt(n)).join(' + ')}</b> · ${t.pays.length} payment${t.pays.length>1?'s':''}<br>${t.pays.map(p=>`${e(p.product)} · ${money(p.product,p.amount)} · <span style="font-family:var(--mono)">${e(p.receipt||'')}</span>`).join('<br>')}<br><span style="color:var(--mut2)">First in ${new Date(t.first).toLocaleString('en-KE')}</span></div></div>`}).join('')
+      :'<div class="empty">No confirmed money yet. The first KSh 1 Paystack confirms opens Ticket № 001.</div>'}
+
+    ${hand.length?`<h3 style="margin:18px 0 8px">Granted by hand · not counted</h3>
+    ${hand.map(r=>`<div class="card"><h3>${money(r.product,r.amount)} · ${e(r.product)}</h3><div class="meta">${e(r.phone)}<br>Reference typed in Boma: <span style="font-family:var(--mono)">${e(r.receipt||'')}</span><br>No payment provider confirmed this money, so the box doesn't count it.</div></div>`).join('')}`:''}
+
+    ${failed.length?`<details style="margin-top:16px"><summary style="color:var(--mut);font-size:13px;cursor:pointer">Not paid · ${failed.length}</summary>
+    ${failed.map(r=>`<div class="card" style="margin-top:8px"><div class="meta">✗ ${e(who(r.phone))} · ${e(r.reason||'Not completed')}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')}</details>`:''}`;
+
+    const rc=document.getElementById('rc');
+    if(rc)rc.onclick=async()=>{rc.disabled=true;rc.textContent='Asking Paystack…';
+      for(const r of stuck){try{await fetch(FN+'status?id='+encodeURIComponent(r.id))}catch(x){}}
+      vBank();};
+    vToa();
   }catch(err){ el.innerHTML='<h1>Boma Bank</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
+}
+
+async function vToa(){
+  const box=document.getElementById('toa'); if(!box)return;
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px;font-family:var(--mono)';
+  let st; try{st=await K('toa-state')}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>';return}
+  if(!st.keySet){
+    box.innerHTML=`<div class="card"><h3>Set your Toa key</h3><div class="meta">This key is the only way money leaves the box. It's separate from the Boma passphrase, so an operator can never take money out.<br><br>Boma never stores it, only a scrambled copy. Once set, it can't be changed from here. Write it down somewhere safe.</div>
+      <input id="tk1" type="password" style="${inp}" placeholder="Toa key, 12+ characters" autocomplete="new-password">
+      <input id="tk2" type="password" style="${inp}" placeholder="Type it again" autocomplete="new-password">
+      <div id="tm"></div><div class="row2"><button class="btn ok" id="tset">Lock the key</button></div></div>`;
+    document.getElementById('tset').onclick=async()=>{const a=document.getElementById('tk1').value,b=document.getElementById('tk2').value,m=document.getElementById('tm');
+      if(a.length<12){m.innerHTML='<div class="err">Make it at least 12 characters.</div>';return}
+      if(a!==b){m.innerHTML='<div class="err">The two don\'t match.</div>';return}
+      try{await K('toa-set',{key:a});vToa()}catch(err){m.innerHTML='<div class="err">'+e(err.message)+'</div>'}};
+    return;
+  }
+  const bal=st.balance;
+  const chips=[['all','All'],[500,'KSh 500'],[1000,'KSh 1,000'],['other','Other']];
+  box.innerHTML=`<div class="card"><div class="meta">In your Paystack balance now${st.live?'':' (test mode)'}</div>
+    <div style="font-family:var(--mono);font-size:28px;font-weight:800;color:var(--green);margin:4px 0 10px">${bal===null?'—':'KSh '+fmt(bal)}</div>
+    <div class="meta">Toa pays only one number: <b>${e(st.to)}</b>. Paystack charges KSh 20 for a payout up to KSh 1,500.</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0">${chips.map(([v,l])=>`<button class="tab ${String(toaAmt)===String(v)?'on':''}" data-amt="${v}" style="border:1px solid var(--line)">${l}</button>`).join('')}</div>
+    ${toaAmt==='other'?`<input id="tamt" type="number" inputmode="numeric" style="${inp}" placeholder="Shillings to take out">`:''}
+    <input id="tkey" type="password" style="${inp}" placeholder="Your Toa key" autocomplete="off">
+    <div id="tm"></div>
+    <div class="row2"><button class="btn ok" id="tgo">Toa to ${e(st.to)}</button></div></div>
+    ${st.sent.length?st.sent.map(s=>`<div class="card"><div class="meta"><b>KSh ${fmt(s.amount)}</b> · ${s.status==='landed'?'✓ landed':s.status==='sending'?'… sending':'✗ '+e(s.status)}${s.reason?' · '+e(s.reason):''}<br><span style="color:var(--mut2)">${new Date(s.created_at).toLocaleString('en-KE')}</span></div></div>`).join(''):''}`;
+  box.querySelectorAll('[data-amt]').forEach(b=>b.onclick=()=>{const v=b.dataset.amt;toaAmt=isNaN(+v)?v:+v;vToa();if(v==='other')setTimeout(()=>document.getElementById('tamt')?.focus(),50)});
+  let armed=false;
+  document.getElementById('tgo').onclick=async()=>{
+    const m=document.getElementById('tm'),b=document.getElementById('tgo'),key=document.getElementById('tkey').value;
+    const amt=toaAmt==='all'?Math.floor(bal||0):toaAmt==='other'?Math.floor(Number(document.getElementById('tamt')?.value||0)):Number(toaAmt||0);
+    if(!(amt>=1)){m.innerHTML='<div class="err">Pick how much to take out.</div>';return}
+    if(!key){m.innerHTML='<div class="err">Type your Toa key.</div>';return}
+    if(!armed){armed=true;b.textContent='Tap again: send KSh '+fmt(amt);m.innerHTML='<div class="meta" style="margin-top:8px">KSh '+fmt(amt)+' leaves the box for '+e(st.to)+'.</div>';setTimeout(()=>{armed=false;b.textContent='Toa to '+st.to},6000);return}
+    b.disabled=true;b.textContent='Sending…';
+    try{const r=await K('toa',{key,amount:amt});toaAmt=null;m.innerHTML='';vToa();}
+    catch(err){b.disabled=false;armed=false;b.textContent='Toa to '+st.to;m.innerHTML='<div class="err">'+e(err.message)+'</div>'}
+  };
 }
 
 async function vGlobal(){
