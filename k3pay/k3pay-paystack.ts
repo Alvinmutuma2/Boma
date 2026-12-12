@@ -108,11 +108,11 @@ async function settle(ref: string) {
     const receipt = String(t.receipt_number || t.reference || ref).toUpperCase();
     const fresh = makeCode(prod.prefix);
     const key = MEMBER.has(product) ? await welcome(row.phone, fresh, receipt, product) : fresh;
-    if (product === "global") { // K3 Global = verified: the green tick, numbered in the order they were earned
+    if (product === "global") { // K3 Global = verified: the platinum-gold tick, numbered in the order they were earned
       const { data: g } = await db.from("k3_users").update({ tier: "global", verified_at: new Date().toISOString() }).eq("phone", row.phone).select("seat").maybeSingle();
       if (g?.seat) await db.from("k3_messages").insert({ phone: row.phone, from_k3: true, body: g.seat === 1
-        ? "✅ № 001. You hold the first green tick on K3. There will never be another first. Your name sits at the top of k3nya.com/first and k3nya.com/brands for good."
-        : `✅ Green tick № ${String(g.seat).padStart(3, "0")}. You're verified on K3 Global. Press "List brand" to appear on k3nya.com/brands.` });
+        ? "✅ № 001. The K3nyan's green tick, the only one on K3."
+        : `🏅 Platinum-gold tick № ${String(g.seat).padStart(3, "0")}. You're verified on K3 Global. Press "List brand" to appear on k3nya.com/brands.` });
     }
     const expires = prod.days ? new Date(Date.now() + prod.days * 86400000).toISOString() : null;
     // Each payment gets its own code (codes are unique per payment). A returning member keeps their
@@ -336,8 +336,8 @@ Deno.serve(async (req) => {
       const { data: g } = await db.from("k3_users").update({ tier: "global", verified_at: new Date().toISOString() }).eq("phone", email).select("seat").maybeSingle();
       await db.from("k3_payments").insert({ id: "wire_" + hex(8), phone: email, amount: PRODUCTS.global.amount, product: "global", status: "paid", receipt: ref, code, done_at: new Date().toISOString() });
       if (g?.seat) await db.from("k3_messages").insert({ phone: email, from_k3: true, body: g.seat === 1
-        ? "✅ № 001. You hold the first green tick on K3. There will never be another first."
-        : `✅ Green tick № ${String(g.seat).padStart(3, "0")}. You're verified on K3 Global.` });
+        ? "✅ № 001. The K3nyan's green tick, the only one on K3."
+        : `🏅 Platinum-gold tick № ${String(g.seat).padStart(3, "0")}. You're verified on K3 Global.` });
       await db.from("k3_global_requests").update({ status: "granted" }).eq("email", email);
       return json(req, 200, { ok: true, key: code, seat: g?.seat ?? null });
     }

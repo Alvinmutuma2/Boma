@@ -318,7 +318,7 @@ async function vGlobal(){
     const open=rows.filter(r=>r.status!=='granted');
     el.innerHTML=`<h1>K3 Global · $1,000,000</h1>
     <p style="color:var(--mut2);font-size:13px;margin:0 0 12px">Requests come from k3nya.com/join. Send your bank wire details by email. Grant only after the wire has landed in your bank.</p>
-    <div class="card"><h3>Grant a green tick</h3>
+    <div class="card"><h3>Grant a platinum-gold tick</h3>
       <div class="meta">Buyer's email<br><input id="g-em" style="width:100%;padding:10px;margin:4px 0 8px;border-radius:8px;border:1px solid var(--line,#333);background:transparent;color:inherit" placeholder="buyer@company.com">
       Bank wire reference<br><input id="g-ref" style="width:100%;padding:10px;margin:4px 0 8px;border-radius:8px;border:1px solid var(--line,#333);background:transparent;color:inherit;text-transform:uppercase" placeholder="From your bank statement"></div>
       <div id="g-msg"></div>
@@ -326,7 +326,7 @@ async function vGlobal(){
     <h3 style="margin:18px 0 8px">Requests · ${open.length} open</h3>
     ${rows.length?rows.map(r=>`<div class="card"><h3>${r.status==='granted'?'✅ ':''}${e(r.company)}</h3>
       <div class="meta">✉️ ${e(r.email)}${r.country?'<br>🌍 '+e(r.country):''}${r.note?'<br>'+e(r.note):''}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')} · ${e(r.status)}</span></div>
-      ${r.status!=='granted'?`<div class="row2"><a class="btn" href="mailto:${e(r.email)}?subject=${encodeURIComponent('K3 Global: bank wire details')}&body=${encodeURIComponent('Hello '+r.company+',\n\nThank you for requesting K3 Global.\n\nPrice: USD 1,000,000, one payment.\nBank: [YOUR BANK]\nAccount name: [ACCOUNT NAME]\nAccount number: [ACCOUNT NUMBER]\nSWIFT: [SWIFT CODE]\nReference: K3 GLOBAL '+r.company+'\n\nOnce the wire lands, we issue your key and your numbered green tick. You sign in at k3nya.com/join with this email and the key.\n\nThe K3nyan')}">Email wire details</a><button class="btn ok" data-fill="${e(r.email)}">Grant…</button></div>`:''}</div>`).join('')
+      ${r.status!=='granted'?`<div class="row2"><a class="btn" href="mailto:${e(r.email)}?subject=${encodeURIComponent('K3 Global: bank wire details')}&body=${encodeURIComponent('Hello '+r.company+',\n\nThank you for requesting K3 Global.\n\nPrice: USD 1,000,000, one payment.\nBank: [YOUR BANK]\nAccount name: [ACCOUNT NAME]\nAccount number: [ACCOUNT NUMBER]\nSWIFT: [SWIFT CODE]\nReference: K3 GLOBAL '+r.company+'\n\nOnce the wire lands, we issue your key and your numbered platinum-gold tick. You sign in at k3nya.com/join with this email and the key.\n\nThe K3nyan')}">Email wire details</a><button class="btn ok" data-fill="${e(r.email)}">Grant…</button></div>`:''}</div>`).join('')
       :'<div class="empty">No requests yet. They arrive from the K3 Global button on k3nya.com/join.</div>'}`;
     document.querySelectorAll('[data-fill]').forEach(b=>b.onclick=()=>{document.getElementById('g-em').value=b.dataset.fill;document.getElementById('g-ref').focus();window.scrollTo(0,0)});
     let armed=false;
@@ -336,7 +336,7 @@ async function vGlobal(){
       if(!armed){armed=true;b.textContent='Tap again: wire is in my bank';m.innerHTML='<div class="err" style="background:none">This can\'t be undone. Only confirm if the money has landed.</div>';setTimeout(()=>{armed=false;b.textContent='Wire landed · Issue key'},6000);return}
       b.disabled=true;b.textContent='Issuing…';
       try{const r=(await A('admin_global_grant',{buyer:em,wire_ref:ref}))[0]||{};
-        m.innerHTML=`<div class="card" style="border-color:#1db954"><h3>✅ Green tick № ${String(r.seat).padStart(3,'0')}</h3><div class="meta">Key: <b style="font-family:var(--mono)">${e(r.key)}</b><br>Send this key to ${e(em)}. They sign in at k3nya.com/join with their email and this key.</div></div>`;
+        m.innerHTML=`<div class="card" style="border-color:#1db954"><h3>🏅 Platinum-gold tick № ${String(r.seat).padStart(3,'0')}</h3><div class="meta">Key: <b style="font-family:var(--mono)">${e(r.key)}</b><br>Send this key to ${e(em)}. They sign in at k3nya.com/join with their email and this key.</div></div>`;
         b.textContent='Done';setTimeout(vGlobal,8000);
       }catch(err){b.disabled=false;b.textContent='Wire landed · Issue key';armed=false;m.innerHTML='<div class="err">'+e(err.message||err)+'</div>'}
     };
