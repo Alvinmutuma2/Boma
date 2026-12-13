@@ -4,8 +4,9 @@
 //         POST /login  GET /inbox  POST /join  POST /send   (K3 Messages)
 //         GET /brands (public, verified only)  GET /seats  POST /brand (K3 Global members)
 //         POST /global-request (K3 Global by bank wire)
+//         POST /invite  GET /invite-open  POST /invite-ask  POST /chama-join  POST /admin-invites
 //         POST /admin-threads  /admin-thread  /admin-reply  /admin-requests  /admin-grant   (you, with the Boma passphrase)
-//         POST /toa-state  /toa-set  /toa   (Toa: the box's only exit — Boma passphrase AND your Toa key)
+//         POST /toa-state  /toa-set  /toa  /toa-banks  /toa-bank-set  /proof  /admin-pledges   (Toa: the box's only exit — Boma passphrase AND your Toa key)
 // Secret needed: PAYSTACK_SECRET_KEY (sk_test_... to test, sk_live_... for real money)
 // Optional: TOA_PHONE (the one M-Pesa number Toa can pay; default 254759610468)
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -22,6 +23,10 @@ const PRODUCTS: Record<string, { prefix: string; amount: number; days: number | 
   realestates: { prefix: "RE", amount: 1500, days: null, currency: "KES" },
   bc: { prefix: "BC", amount: 6000, days: 30, currency: "KES" },
   rentpay: { prefix: "RP", amount: 35000, days: 30, currency: "KES" },
+  chama: { prefix: "CH", amount: 2000, days: null, currency: "KES" }, // a chama seat, one time. K3 members may pledge it: due when the chama earns its green tick.
+  earner: { prefix: "ER", amount: 3500, days: 30, currency: "KES" },  // every earner, after 3 free months
+  premium: { prefix: "PR", amount: 5000, days: 30, currency: "KES" }, // Premium earner: KSh 2,500 the K3nyan, KSh 2,500 runs K3
+  later: { prefix: "PL", amount: 200, days: 30, currency: "KES" },    // pay-later earners: KSh 200 upfront each month, the rest a loan in Boma
 };
 const MEMBER = new Set(["join", "global"]); // products that open a K3 inbox
 const ALLOW = env("ALLOW_ORIGIN", "https://k3nya.com").split(",");
@@ -114,6 +119,7 @@ async function settle(ref: string) {
         ? "✅ № 001. The K3nyan's green tick, the only one on K3."
         : `🏅 Platinum-gold tick № ${String(g.seat).padStart(3, "0")}. You're verified on K3 Global. Press "List brand" to appear on k3nya.com/brands.` });
     }
+    if (product === "join") await inviteJoined(ref, row.phone);
     const expires = prod.days ? new Date(Date.now() + prod.days * 86400000).toISOString() : null;
     // Each payment gets its own code (codes are unique per payment). A returning member keeps their
     // first key in k3_users; /status hands that key back. Reusing it here is what left payments stuck.
@@ -125,6 +131,17 @@ async function settle(ref: string) {
   } else if (t.status === "failed" || t.status === "abandoned" || t.status === "reversed") {
     await db.from("k3_payments").update({ status: "failed", reason: t.gateway_response || "Payment not completed", done_at: new Date().toISOString() }).eq("id", ref).eq("status", "waiting");
   }
+}
+// ---- Invites: who brought whom. The inviter hears about it in their K3 inbox. ----
+const mask = (p: string) => /^254\d{9}$/.test(p) ? "0" + p.slice(3, 6) + "···" + p.slice(-3) : p.replace(/(.).+(@.+)/, "$1···$2");
+async function note(phone: string, body: string) { await db.from("k3_messages").insert({ phone, from_k3: true, body }); }
+async function inviteJoined(ref: string, phone: string) {
+  const { data: pay } = await db.from("k3_payments").select("invite").eq("id", ref).maybeSingle();
+  const t = pay?.invite; if (!t) return;
+  const { data: inv } = await db.from("k3_invites").select("id,inviter,name,status").eq("id", t).maybeSingle();
+  if (!inv || inv.status === "joined" || inv.inviter === phone) return;
+  await db.from("k3_invites").update({ status: "joined", invitee: phone, joined_at: new Date().toISOString() }).eq("id", t);
+  await note(inv.inviter, `🎉 ${inv.name || mask(phone)} joined K3 from your invite. Thank you for growing K3.`);
 }
 async function hmac512(key: string, body: string) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
@@ -163,6 +180,11 @@ async function toaRecipient() {
   await db.from("app_secrets").upsert({ k: "toa_recipient", v: code });
   return code;
 }
+// Toa to a bank: one account, in the K3nyan's own name, saved behind the Toa key (Paystack type "kepss")
+async function toaBank(): Promise<{ code: string; name: string; last4: string } | null> {
+  const { data } = await db.from("app_secrets").select("v").eq("k", "toa_bank").maybeSingle();
+  try { return data?.v ? JSON.parse(data.v) : null; } catch { return null; }
+}
 const masked = () => "0" + TOA_PHONE.slice(3, 6) + "···" + TOA_PHONE.slice(-3);
 
 Deno.serve(async (req) => {
@@ -183,7 +205,7 @@ Deno.serve(async (req) => {
       const j = await ps("/charge", { method: "POST", body: JSON.stringify({
         email: p + "@k3nya.com", amount: price * 100, currency: "KES",
         mobile_money: { phone: "+" + p, provider: "mpesa" },
-        metadata: { product, phone: p },
+        metadata: { product, phone: p, invite: String(b.invite ?? "").slice(0, 40) || null },
       }) });
       console.log("paystack charge", JSON.stringify(j));
       const d = j?.data ?? {};
@@ -192,7 +214,7 @@ Deno.serve(async (req) => {
         const why = d.gateway_response || d.message || d.display_text || j.message || "M-Pesa did not accept the request";
         return json(req, 502, { error: why === "Charge attempted" ? "Paystack could not start the M-Pesa prompt. In test mode this is expected." : why });
       }
-      await db.from("k3_payments").insert({ id: ref, phone: p, amount: price, product });
+      await db.from("k3_payments").insert({ id: ref, phone: p, amount: price, product, invite: String(b.invite ?? "").slice(0, 40) || null });
       return json(req, 200, { id: ref, message: j.data.display_text });
     }
 
@@ -277,7 +299,8 @@ Deno.serve(async (req) => {
       const phones = (bs ?? []).map((b) => b.phone);
       const { data: us } = phones.length ? await db.from("k3_users").select("phone,seat").eq("tier", "global").in("phone", phones) : { data: [] };
       const seat = new Map((us ?? []).map((x) => [x.phone, x.seat]));
-      const out = (bs ?? []).filter((b) => seat.has(b.phone)).map(({ phone, ...b }) => ({ ...b, seat: seat.get(phone) ?? null, verified: true }));
+      const { data: tk } = await db.from("app_secrets").select("v").eq("k", "brand_tick").maybeSingle();
+      const out = (bs ?? []).filter((b) => seat.has(b.phone)).map(({ phone, ...b }) => ({ ...b, seat: seat.get(phone) ?? null, verified: true, tick: !!tk?.v && tk.v === phone }));
       out.sort((a, b) => (a.seat ?? 1e9) - (b.seat ?? 1e9));
       return json(req, 200, out);
     }
@@ -315,7 +338,103 @@ Deno.serve(async (req) => {
       await db.from("k3_global_requests").insert({ email, company, country, note });
       return json(req, 200, { ok: true });
     }
+    // 5d. Invites. A member makes a link for one person; opening, asking and joining are all tracked.
+    if (route === "invite" && req.method === "POST") {
+      const p = await who(req); if (!p) return json(req, 401, { error: "Sign in again" });
+      const b = await req.json().catch(() => ({}));
+      const name = String(b.name ?? "").trim().slice(0, 60), contact = String(b.contact ?? "").trim().slice(0, 80);
+      const since = new Date(Date.now() - 86400000).toISOString();
+      const { count } = await db.from("k3_invites").select("id", { count: "exact", head: true }).eq("inviter", p).gte("created_at", since);
+      if ((count ?? 0) >= 100) return json(req, 429, { error: "That's 100 invites today. Try again tomorrow." });
+      const id = hex(5);
+      await db.from("k3_invites").insert({ id, inviter: p, name: name || null, contact: contact || null });
+      return json(req, 200, { id, link: "https://k3nya.com/kitenzi/?i=" + id });
+    }
+    if (route === "invite-open" && req.method === "GET") {
+      const id = new URL(req.url).searchParams.get("i") ?? "";
+      const { data: inv } = await db.from("k3_invites").select("inviter,name,status").eq("id", id).maybeSingle();
+      if (!inv) return json(req, 404, { error: "This invite link is not valid." });
+      if (inv.status === "sent") await db.from("k3_invites").update({ status: "opened", opened_at: new Date().toISOString() }).eq("id", id);
+      return json(req, 200, { from: mask(inv.inviter), name: inv.name, joined: inv.status === "joined" });
+    }
+    // someone with the link asks to be let in; the inviter is told at once
+    if (route === "invite-ask" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      const id = String(b.i ?? ""), p = phone254(b.phone), name = String(b.name ?? "").trim().slice(0, 60);
+      if (!p || name.length < 2) return json(req, 400, { error: "Add your name and a Safaricom number." });
+      const { data: inv } = await db.from("k3_invites").select("inviter,status").eq("id", id).maybeSingle();
+      if (!inv) return json(req, 404, { error: "This invite link is not valid." });
+      if (inv.status !== "joined") await db.from("k3_invites").update({ status: "asked", invitee: p, asked_name: name }).eq("id", id);
+      await note(inv.inviter, `🙋 ${name} (${mask(p)}) opened your K3 invite and asked to join. Help them pay KSh 1 at k3nya.com/join, or call them.`);
+      return json(req, 200, { ok: true });
+    }
+    // a K3 member (joined with KSh 1) takes a chama seat now; the KSh 2,000 joining fee is pledged until the chama is green-ticked
+    if (route === "chama-join" && req.method === "POST") {
+      const p = await who(req); if (!p) return json(req, 401, { error: "Sign in with your K3 key first." });
+      const b = await req.json().catch(() => ({}));
+      const want = String(b.chama ?? "").trim().slice(0, 80);
+      let { data: ch } = await db.from("k3_chamas").select("id,name").eq("id", want).maybeSingle();
+      if (!ch) ch = (await db.from("k3_chamas").select("id,name").ilike("name", want).limit(1).maybeSingle()).data;
+      if (!ch) return json(req, 404, { error: "That chama isn't on K3 yet." });
+      const { data: was } = await db.from("k3_chama_members").select("status").eq("chama_id", ch.id).eq("phone", p).maybeSingle();
+      if (was) return json(req, 200, { ok: true, already: true });
+      await db.from("k3_chama_members").insert({ chama_id: ch.id, phone: p, role: "member", status: "pledged", joined_at: new Date().toISOString() });
+      await db.from("k3_pledges").insert({ id: "seat-" + hex(6), from_party: p, amount: PRODUCTS.chama.amount, currency: "KES", conditions: `Seat in ${ch.name}. Held as a pledge; due once ${ch.name} earns its green tick. Not money until paid.`, status: "proposed" });
+      await note(p, `✓ You have a seat in ${ch.name}. The KSh 2,000 joining fee is a pledge: you pay it only once ${ch.name} earns its green tick.`);
+      return json(req, 200, { ok: true, pledged: PRODUCTS.chama.amount });
+    }
+    // 5e. Private 1-to-1 chats. End-to-end encrypted on the phones: the server only ever holds scrambled text.
+    //     It can see who wrote to whom and when, never what was said. No agent reads this.
+    if (route === "dm-key" && req.method === "POST") {
+      const p = await who(req); if (!p) return json(req, 401, { error: "Sign in with your K3 key" });
+      const b = await req.json().catch(() => ({}));
+      const pub = b.pub; if (!pub || pub.kty !== "EC" || pub.crv !== "P-256" || pub.d) return json(req, 400, { error: "Bad key" });
+      await db.from("k3_dm_keys").upsert({ phone: p, pub: { kty: "EC", crv: "P-256", x: pub.x, y: pub.y }, updated_at: new Date().toISOString() });
+      return json(req, 200, { ok: true });
+    }
+    if (route === "dm-key" && req.method === "GET") {
+      const p = await who(req); if (!p) return json(req, 401, { error: "Sign in with your K3 key" });
+      const q = phone254(new URL(req.url).searchParams.get("phone") ?? "");
+      const { data } = q ? await db.from("k3_dm_keys").select("pub").eq("phone", q).maybeSingle() : { data: null };
+      if (!data) return json(req, 404, { error: "They're not on K3 yet. Invite them: KSh 1." });
+      return json(req, 200, { pub: data.pub });
+    }
+    if (route === "dm-send" && req.method === "POST") {
+      const p = await who(req); if (!p) return json(req, 401, { error: "Sign in with your K3 key" });
+      const b = await req.json().catch(() => ({}));
+      const to = phone254(b.to), iv = String(b.iv ?? ""), ct = String(b.ct ?? "");
+      if (!to || !/^[A-Za-z0-9+/=]{16}$/.test(iv) || !/^[A-Za-z0-9+/=]{20,12000}$/.test(ct)) return json(req, 400, { error: "Not sent" });
+      const since = new Date(Date.now() - 60000).toISOString();
+      const { count } = await db.from("k3_dm").select("id", { count: "exact", head: true }).eq("sender", p).gte("at", since);
+      if ((count ?? 0) >= 60) return json(req, 429, { error: "Slow down a little." });
+      await db.from("k3_dm").insert({ sender: p, recipient: to, iv, ct });
+      return json(req, 200, { ok: true });
+    }
+    if (route === "dm-inbox" && req.method === "GET") {
+      const p = await who(req); if (!p) return json(req, 401, { error: "Sign in with your K3 key" });
+      const since = Number(new URL(req.url).searchParams.get("since") ?? 0);
+      const { data } = await db.from("k3_dm").select("id,sender,recipient,iv,ct,at").or(`recipient.eq.${p},sender.eq.${p}`).gt("id", since).order("id").limit(300);
+      return json(req, 200, { messages: (data ?? []).map((m) => ({ id: m.id, from: m.sender, mine: m.sender === p, iv: m.iv, ct: m.ct, at: m.at })) });
+    }
     // 6. You, from Boma (Boma passphrase)
+    // the brand green tick: you give it to the best brand, and move it when a better one comes
+    if (route === "admin-brand-tick" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
+      if (typeof b.phone === "string") {
+        if (b.phone) await db.from("app_secrets").upsert({ k: "brand_tick", v: b.phone });
+        else await db.from("app_secrets").delete().eq("k", "brand_tick");
+      }
+      const { data: bs } = await db.from("k3_brands").select("phone,name,category,country").order("name");
+      const { data: tk } = await db.from("app_secrets").select("v").eq("k", "brand_tick").maybeSingle();
+      return json(req, 200, { holder: tk?.v ?? null, brands: bs ?? [] });
+    }
+    if (route === "admin-invites" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
+      const { data } = await db.from("k3_invites").select("*").order("created_at", { ascending: false }).limit(1000);
+      return json(req, 200, data ?? []);
+    }
     if (route === "admin-requests" && req.method === "POST") {
       const b = await req.json().catch(() => ({}));
       if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
@@ -373,8 +492,9 @@ Deno.serve(async (req) => {
     if (route === "toa-state" && req.method === "POST") {
       const b = await req.json().catch(() => ({}));
       if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
-      const { data: sent } = await db.from("k3_toa").select("id,amount,status,reason,created_at,done_at").order("created_at", { ascending: false }).limit(50);
-      return json(req, 200, { keySet: !!await toaSet(), to: masked(), live: KEY().startsWith("sk_live"), balance: KEY() ? await kesBalance() : null, sent: sent ?? [] });
+      const { data: sent } = await db.from("k3_toa").select("id,amount,to_phone,status,reason,created_at,done_at").order("created_at", { ascending: false }).limit(50);
+      const bk = await toaBank();
+      return json(req, 200, { keySet: !!await toaSet(), to: masked(), bank: bk ? { name: bk.name, last4: bk.last4 } : null, live: KEY().startsWith("sk_live"), balance: KEY() ? await kesBalance() : null, sent: sent ?? [] });
     }
     // set the Toa key once. After that it can only be changed in the database, by you.
     if (route === "toa-set" && req.method === "POST") {
@@ -386,6 +506,43 @@ Deno.serve(async (req) => {
       await db.from("app_secrets").insert({ k: "toa", v: await sha256("toa:" + k) });
       return json(req, 200, { ok: true });
     }
+    // Kenyan banks Paystack can pay out to
+    if (route === "toa-banks" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
+      const r = await ps("/bank?country=kenya&currency=KES&type=kepss&perPage=200");
+      return json(req, 200, (r?.data ?? []).map((x: { name: string; code: string }) => ({ name: x.name, code: x.code })));
+    }
+    // save the one bank account Toa may pay. Needs the Toa key. Name is fixed: the account must be yours.
+    if (route === "toa-bank-set" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await toaOk(b.secret, b.key)) return json(req, 403, { error: "That Toa key is wrong." });
+      const acct = String(b.account ?? "").replace(/\s/g, ""), code = String(b.bank_code ?? ""), name = String(b.bank_name ?? "").slice(0, 80);
+      if (!/^\d{6,20}$/.test(acct) || !code) return json(req, 400, { error: "Pick your bank and type the account number." });
+      const r = await ps("/transferrecipient", { method: "POST", body: JSON.stringify({ type: "kepss", name: "Alvin Mutuma", account_number: acct, bank_code: code, currency: "KES" }) });
+      const rc = r?.data?.recipient_code;
+      if (!rc) return json(req, 502, { error: r?.message || "Paystack would not save that bank account." });
+      await db.from("app_secrets").upsert({ k: "toa_bank", v: JSON.stringify({ code: rc, name, last4: acct.slice(-4) }) });
+      return json(req, 200, { ok: true, bank: { name, last4: acct.slice(-4) } });
+    }
+    // the feed: ask Paystack, live, what it says about one payment
+    if (route === "proof" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
+      const ref = String(b.id ?? "");
+      if (ref.startsWith("wire_")) return json(req, 200, { provider: "none", note: "Typed into Boma by hand. No payment provider has confirmed it." });
+      const v = await ps("/transaction/verify/" + encodeURIComponent(ref));
+      const t = v?.data;
+      if (!t) return json(req, 200, { provider: "paystack", found: false, note: v?.message || "Paystack has no record of this reference." });
+      return json(req, 200, { provider: "paystack", found: true, status: t.status, amount: Number(t.amount) / 100, currency: t.currency, channel: t.channel, paid_at: t.paid_at, receipt: t.receipt_number ?? null, reference: t.reference, says: t.gateway_response, live: KEY().startsWith("sk_live") });
+    }
+    // promises and hand grants: listed apart, never counted as money
+    if (route === "admin-pledges" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
+      const { data } = await db.from("k3_pledges").select("*").order("created_at", { ascending: false });
+      return json(req, 200, data ?? []);
+    }
     if (route === "toa" && req.method === "POST") {
       const b = await req.json().catch(() => ({}));
       if (!await toaOk(b.secret, b.key)) return json(req, 403, { error: "That Toa key is wrong." });
@@ -395,9 +552,11 @@ Deno.serve(async (req) => {
       const bal = await kesBalance();
       if (bal === null) return json(req, 502, { error: "Paystack didn't share your balance. Try again." });
       if (amount > bal) return json(req, 400, { error: `Only KSh ${bal.toLocaleString("en-KE")} is in your Paystack balance.` });
-      const recipient = await toaRecipient();
+      const toBank = b.to === "bank", bk = toBank ? await toaBank() : null;
+      if (toBank && !bk) return json(req, 400, { error: "Save your bank account first." });
+      const recipient = toBank ? bk!.code : await toaRecipient();
       const id = "toa_" + hex(10);
-      await db.from("k3_toa").insert({ id, amount, to_phone: TOA_PHONE, status: "sending" });
+      await db.from("k3_toa").insert({ id, amount, to_phone: toBank ? `bank:${bk!.name} ···${bk!.last4}` : TOA_PHONE, status: "sending" });
       const t = await ps("/transfer", { method: "POST", body: JSON.stringify({ source: "balance", amount: amount * 100, recipient, currency: "KES", reason: "Toa from Boma", reference: id }) });
       console.log("paystack transfer", JSON.stringify(t));
       const st = t?.data?.status;
@@ -410,7 +569,7 @@ Deno.serve(async (req) => {
         return json(req, 409, { error: "Paystack asks for an OTP on every payout. Turn that off in Paystack: Settings, then Preferences, then Transfers." });
       }
       await db.from("k3_toa").update({ status: st === "success" ? "landed" : "sending", transfer_code: t.data.transfer_code ?? null }).eq("id", id);
-      return json(req, 200, { ok: true, id, status: st, to: masked() });
+      return json(req, 200, { ok: true, id, status: st, to: toBank ? `${bk!.name} ···${bk!.last4}` : masked() });
     }
 
     // 3. The page checks the result (and we double-check with Paystack)

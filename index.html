@@ -217,7 +217,7 @@ const FN=(CFG.supabaseUrl||'')+'/functions/v1/k3pay/';
 async function K(route,body){const r=await fetch(FN+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},body||{}))});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j;}
 const CUR=p=>p==='global'?'USD':'KSh';
 const money=(p,n)=>CUR(p)+' '+fmt(n);
-let toaAmt=null;
+let toaAmt=null, toaTo='mpesa', bankForm=false;
 async function vBank(){
   const el=document.getElementById('scr'); el.innerHTML='<h1>Boma Bank</h1><div class="empty">Loading…</div>';
   const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -250,17 +250,49 @@ async function vBank(){
     <h3 style="margin:18px 0 8px">Toa · the only exit</h3>
     <div id="toa"><div class="empty" style="padding:16px">Opening…</div></div>
 
-    <h3 style="margin:18px 0 8px">Tickets · ${T.size}</h3>
+    <h3 style="margin:18px 0 4px">✓ Confirmed by Paystack · ${T.size} ticket${T.size===1?'':'s'}</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">What makes it legit: Paystack signs every notice with your secret key, and K3 then asks Paystack itself (verify) for the reference, amount and currency before it counts. Tap Proof to ask Paystack again, live.</p>
     ${tickets.length?tickets.map(t=>{const sum={};t.pays.forEach(p=>{const c=CUR(p.product);sum[c]=(sum[c]||0)+Number(p.amount||0)});return `<div class="card"><h3>Ticket № ${String(t.no).padStart(3,'0')} · ${e(who(t.phone))}</h3>
-      <div class="meta">Put in: <b>${Object.entries(sum).map(([c,n])=>c+' '+fmt(n)).join(' + ')}</b> · ${t.pays.length} payment${t.pays.length>1?'s':''}<br>${t.pays.map(p=>`${e(p.product)} · ${money(p.product,p.amount)} · <span style="font-family:var(--mono)">${e(p.receipt||'')}</span>`).join('<br>')}<br><span style="color:var(--mut2)">First in ${new Date(t.first).toLocaleString('en-KE')}</span></div></div>`}).join('')
+      <div class="meta">Put in: <b>${Object.entries(sum).map(([c,n])=>c+' '+fmt(n)).join(' + ')}</b> · ${t.pays.length} payment${t.pays.length>1?'s':''}<br>${t.pays.map(p=>`${e(p.product)} · ${money(p.product,p.amount)} · <span style="font-family:var(--mono)">${e(p.receipt||'')}</span> <button class="tab" data-proof="${e(p.id)}" style="border:1px solid var(--line);padding:2px 8px;font-size:12px">Proof</button><div data-pf="${e(p.id)}"></div>`).join('')}<br><span style="color:var(--mut2)">First in ${new Date(t.first).toLocaleString('en-KE')}</span></div></div>`}).join('')
       :'<div class="empty">No confirmed money yet. The first KSh 1 Paystack confirms opens Ticket № 001.</div>'}
 
-    ${hand.length?`<h3 style="margin:18px 0 8px">Granted by hand · not counted</h3>
+    <h3 style="margin:22px 0 4px">✋ By hand · not confirmed</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Typed into Boma. No payment provider confirmed it, so the box doesn't count it.</p>
+    ${hand.length?'':'<div class="empty">Nothing typed in by hand.</div>'}
+    ${hand.length?`
     ${hand.map(r=>`<div class="card"><h3>${money(r.product,r.amount)} · ${e(r.product)}</h3><div class="meta">${e(r.phone)}<br>Reference typed in Boma: <span style="font-family:var(--mono)">${e(r.receipt||'')}</span><br>No payment provider confirmed this money, so the box doesn't count it.</div></div>`).join('')}`:''}
+
+    <h3 style="margin:22px 0 4px">📣 Sharers · who brings people to K3</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Every invite link, who made it, and what happened: opened, asked to join, joined.</p>
+    <div id="sharers"><div class="empty">Loading…</div></div>
+
+    <h3 style="margin:22px 0 4px">✅ Brand green tick</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">One brand holds it at a time on k3nya.com/brands. Give it to the best brand. Move it when a better one comes.</p>
+    <div id="btick"><div class="empty">Loading…</div></div>
+
+    <h3 style="margin:22px 0 4px">🤝 Pledges · promised, not money</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Money someone has promised against terms. It becomes money only when signed and paid.</p>
+    <div id="pledges"><div class="empty">Loading…</div></div>
+
+    <h3 style="margin:22px 0 4px">📒 Earner loans · K3 fees paid later</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Earners who started Premium on pay-later. You write them in by hand, and each repayment too. Records can't be edited or deleted. Owed money is not in the box until it's repaid.</p>
+    <div id="loans"><div class="empty">Loading…</div></div>
 
     ${failed.length?`<details style="margin-top:16px"><summary style="color:var(--mut);font-size:13px;cursor:pointer">Not paid · ${failed.length}</summary>
     ${failed.map(r=>`<div class="card" style="margin-top:8px"><div class="meta">✗ ${e(who(r.phone))} · ${e(r.reason||'Not completed')}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')}</details>`:''}`;
 
+    el.querySelectorAll('[data-proof]').forEach(b=>b.onclick=async()=>{const out=el.querySelector(`[data-pf="${b.dataset.proof}"]`);b.disabled=true;b.textContent='Asking…';
+      try{const r=await K('proof',{id:b.dataset.proof});out.innerHTML=`<div style="margin:4px 0 8px;padding:8px;border-left:3px solid ${r.found&&r.status==='success'?'var(--green)':'var(--gold)'};font-size:12px">${r.found?`Paystack says: <b>${e(r.status)}</b> · ${e(r.currency)} ${fmt(r.amount)} · ${e(r.channel||'')}${r.receipt?' · receipt '+e(r.receipt):''}<br>ref ${e(r.reference)} · ${r.paid_at?new Date(r.paid_at).toLocaleString('en-KE'):'not paid'}${r.live?'':' · test mode'}`:e(r.note)}</div>`}catch(err){out.innerHTML='<div class="err">'+e(err.message)+'</div>'}
+      b.disabled=false;b.textContent='Proof'});
+    vLoans();
+    const bt=async(set)=>{const box=document.getElementById('btick');if(!box)return;try{const r=await K('admin-brand-tick',set===undefined?{}:{phone:set});
+      box.innerHTML=r.brands.length?r.brands.map(x=>`<div class="card"><div class="meta"><b>${e(x.name)}</b> · ${e(x.category||'')} ${e(x.country||'')}</div>${r.holder===x.phone?'<div class="meta" style="color:var(--green)">✅ Holds the green tick</div><div class="row2"><button class="btn" data-bt="">Take it back</button></div>':'<div class="row2"><button class="btn ok" data-bt="'+e(x.phone)+'">Give it the green tick</button></div>'}</div>`).join(''):'<div class="empty">No brands listed yet. While none holds it, the green tick stays yours.</div>';
+      box.querySelectorAll('[data-bt]').forEach(b=>b.onclick=()=>bt(b.dataset.bt))}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>'}};
+    bt();
+    K('admin-invites').then(I=>{const box=document.getElementById('sharers');if(!box)return;if(!I.length){box.innerHTML='<div class="empty">No invites yet. Members make them in k3nya.com/kitenzi.</div>';return}
+      const by={};I.forEach(x=>{const s=by[x.inviter]=by[x.inviter]||{p:x.inviter,sent:0,opened:0,asked:0,joined:0,rows:[]};s.sent++;if(x.status!=='sent')s.opened++;if(x.status==='asked')s.asked++;if(x.status==='joined')s.joined++;s.rows.push(x)});
+      box.innerHTML=Object.values(by).sort((a,b)=>b.joined-a.joined||b.asked-a.asked||b.sent-a.sent).map((s,n)=>`<div class="card"><h3>${n+1}. ${e(who(s.p))} · ${s.joined} joined</h3><div class="meta">${s.sent} sent · ${s.opened} opened · ${s.asked} asked to join<br>${s.rows.slice(0,6).map(r=>`${r.status==='joined'?'🎉':r.status==='asked'?'🙋':r.status==='opened'?'👀':'✉️'} ${e(r.asked_name||r.name||'someone')}${r.invitee?' · '+e(who(r.invitee)):''} · ${new Date(r.created_at).toLocaleDateString('en-KE')}`).join('<br>')}</div></div>`).join('')}).catch(err=>{const box=document.getElementById('sharers');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
+    K('admin-pledges').then(P=>{const box=document.getElementById('pledges');if(!box)return;box.innerHTML=P.length?'':'<div class="empty">No pledges.</div>';box.innerHTML+=P.map(x=>`<div class="card"><h3>${e(x.currency)} ${fmt(x.amount)} · pledge</h3><div class="meta">From: ${e(x.from_party)}<br>${e(x.conditions)}<br>Status: <b>${e(x.status)}</b>${x.signed_at?' · signed '+new Date(x.signed_at).toLocaleDateString('en-KE'):' · not signed'}</div></div>`).join('')}).catch(()=>{});
     const rc=document.getElementById('rc');
     if(rc)rc.onclick=async()=>{rc.disabled=true;rc.textContent='Asking Paystack…';
       for(const r of stuck){try{await fetch(FN+'status?id='+encodeURIComponent(r.id))}catch(x){}}
@@ -269,6 +301,28 @@ async function vBank(){
   }catch(err){ el.innerHTML='<h1>Boma Bank</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
 }
 
+async function vLoans(){
+  const box=document.getElementById('loans'); if(!box)return;
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px';
+  let L; try{L=await A('admin_loans')||[]}catch(err){box.innerHTML='<div class="err">'+e(err.message)+(String(err.message).includes('admin_loans')?'<br>The loans table is not set up yet.':'')+'</div>';return}
+  const owed=L.reduce((a,l)=>a+Math.max(0,Number(l.amount)-Number(l.repaid)),0), back=L.reduce((a,l)=>a+Number(l.repaid),0);
+  box.innerHTML=`<div class="grid"><div class="tile a"><div class="n">KSh ${fmt(owed)}</div><div class="l">still owed</div></div><div class="tile b"><div class="n">KSh ${fmt(back)}</div><div class="l">repaid by hand</div></div></div>
+  ${L.map(l=>{const left=Math.max(0,Number(l.amount)-Number(l.repaid)), per=Math.ceil(Number(l.amount)/l.months), start=new Date(l.started_at), due=new Date(start.getFullYear(),start.getMonth()+l.months,start.getDate());
+   return `<div class="card"><h3>${e(l.name)} · KSh ${fmt(left)} left</h3><div class="meta">${e(l.phone)} · KSh ${fmt(l.amount)} over ${l.months} months (KSh ${fmt(per)} a month) · ends ${due.toLocaleDateString('en-KE')}${l.note?'<br>'+e(l.note):''}
+    ${(l.pays||[]).map(p=>`<br>✓ KSh ${fmt(p.amount)} · ${new Date(p.paid_at).toLocaleDateString('en-KE')}${p.ref?' · '+e(p.ref):''}`).join('')}</div>
+    ${left>0?`<div class="row2"><input data-lpa="${l.id}" type="number" inputmode="numeric" style="${inp}" placeholder="Amount repaid" value="${Math.min(per,left)}"><input data-lpr="${l.id}" style="${inp}" placeholder="M-Pesa code or note"><button class="btn ok" data-lpay="${l.id}">Record repayment</button></div>`:'<div class="meta" style="color:var(--green)">✓ Fully repaid</div>'}</div>`}).join('')}
+  <details class="card"><summary style="cursor:pointer"><b>+ Write in a new earner loan</b></summary>
+   <input id="ln" style="${inp}" placeholder="Earner's name"><input id="lp" inputmode="tel" style="${inp}" placeholder="Earner's M-Pesa number">
+   <input id="la" type="number" inputmode="numeric" style="${inp}" placeholder="Total owed, KSh" value="5000"><input id="lm" type="number" inputmode="numeric" style="${inp}" placeholder="Months" value="5">
+   <input id="lt" style="${inp}" placeholder="Note (e.g. Premium pay-later, has a website)">
+   <div id="lmsg"></div><div class="row2"><button class="btn ok" id="ladd">Save loan</button></div></details>`;
+  box.querySelectorAll('[data-lpay]').forEach(b=>b.onclick=async()=>{const id=b.dataset.lpay, a=Number(box.querySelector(`[data-lpa="${id}"]`).value), r=box.querySelector(`[data-lpr="${id}"]`).value;
+    if(!(a>0))return;b.disabled=true;try{await A('admin_loan_pay',{p_loan:+id,p_amount:a,p_ref:r});vLoans()}catch(err){b.disabled=false;alert(err.message)}});
+  document.getElementById('ladd').onclick=async()=>{const g=i=>document.getElementById(i).value.trim(), m=document.getElementById('lmsg');
+    if(g('ln').length<2||!/^(?:\+?254|0)[17]\d{8}$/.test(g('lp').replace(/\s/g,''))||!(+g('la')>0)){m.innerHTML='<div class="err">Add a name, a Kenyan number and the amount owed.</div>';return}
+    try{await A('admin_loan_add',{p_phone:g('lp'),p_name:g('ln'),p_amount:+g('la'),p_months:+g('lm')||5,p_note:g('lt')});vLoans()}catch(err){m.innerHTML='<div class="err">'+e(err.message)+'</div>'}};
+}
 async function vToa(){
   const box=document.getElementById('toa'); if(!box)return;
   const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -289,13 +343,27 @@ async function vToa(){
   const chips=[['all','All'],[500,'KSh 500'],[1000,'KSh 1,000'],['other','Other']];
   box.innerHTML=`<div class="card"><div class="meta">In your Paystack balance now${st.live?'':' (test mode)'}</div>
     <div style="font-family:var(--mono);font-size:28px;font-weight:800;color:var(--green);margin:4px 0 10px">${bal===null?'—':'KSh '+fmt(bal)}</div>
-    <div class="meta">Toa pays only one number: <b>${e(st.to)}</b>. Paystack charges KSh 20 for a payout up to KSh 1,500.</div>
+    <div class="meta" style="margin-bottom:6px">Where to?</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px"><button class="tab ${toaTo==='mpesa'?'on':''}" data-to="mpesa" style="border:1px solid var(--line)">📱 M-Pesa ${e(st.to)}</button><button class="tab ${toaTo==='bank'?'on':''}" data-to="bank" style="border:1px solid var(--line)">🏦 ${st.bank?e(st.bank.name)+' ···'+e(st.bank.last4):'Bank'}</button><button class="tab" data-to="other" style="border:1px solid var(--line)">Other</button></div>
+    ${toaTo==='bank'&&(!st.bank||bankForm)?`<div class="card" style="margin:0 0 10px"><h3>${st.bank?'Change':'Add'} your bank account</h3><div class="meta">One account, in your own name (Alvin Mutuma). It needs your Toa key.</div>
+      <select id="bnk" style="${inp}"><option value="">Loading banks…</option></select>
+      <input id="bacct" inputmode="numeric" style="${inp}" placeholder="Account number">
+      <input id="bkey" type="password" style="${inp}" placeholder="Your Toa key" autocomplete="off"><div id="bm"></div>
+      <div class="row2"><button class="btn ok" id="bsave">Save bank account</button></div></div>`:''}
+    <div class="meta">${toaTo==='bank'?(st.bank?`Toa pays one bank account: <b>${e(st.bank.name)} ···${e(st.bank.last4)}</b>. Paystack's bank payout fee applies. <a href="#" id="bchg" style="color:inherit">Change</a>`:'No bank account saved yet.'):`Toa pays only one number: <b>${e(st.to)}</b>. Paystack charges KSh 20 for a payout up to KSh 1,500.`}</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0">${chips.map(([v,l])=>`<button class="tab ${String(toaAmt)===String(v)?'on':''}" data-amt="${v}" style="border:1px solid var(--line)">${l}</button>`).join('')}</div>
     ${toaAmt==='other'?`<input id="tamt" type="number" inputmode="numeric" style="${inp}" placeholder="Shillings to take out">`:''}
     <input id="tkey" type="password" style="${inp}" placeholder="Your Toa key" autocomplete="off">
     <div id="tm"></div>
-    <div class="row2"><button class="btn ok" id="tgo">Toa to ${e(st.to)}</button></div></div>
-    ${st.sent.length?st.sent.map(s=>`<div class="card"><div class="meta"><b>KSh ${fmt(s.amount)}</b> · ${s.status==='landed'?'✓ landed':s.status==='sending'?'… sending':'✗ '+e(s.status)}${s.reason?' · '+e(s.reason):''}<br><span style="color:var(--mut2)">${new Date(s.created_at).toLocaleString('en-KE')}</span></div></div>`).join(''):''}`;
+    <div class="row2"><button class="btn ok" id="tgo">Toa to ${toaTo==='bank'&&st.bank?e(st.bank.name)+' ···'+e(st.bank.last4):e(st.to)}</button></div></div>
+    ${st.sent.length?st.sent.map(s=>`<div class="card"><div class="meta"><b>KSh ${fmt(s.amount)}</b> · ${s.to_phone&&String(s.to_phone).startsWith('bank:')?'🏦 '+e(String(s.to_phone).slice(5))+' · ':''}${s.status==='landed'?'✓ landed':s.status==='sending'?'… sending':'✗ '+e(s.status)}${s.reason?' · '+e(s.reason):''}<br><span style="color:var(--mut2)">${new Date(s.created_at).toLocaleString('en-KE')}</span></div></div>`).join(''):''}`;
+  const dest=toaTo==='bank'&&st.bank?st.bank.name+' ···'+st.bank.last4:st.to;
+  box.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{if(b.dataset.to==='other'){document.getElementById('tm').innerHTML='<div class="meta" style="margin-top:8px">Toa only pays you: your M-Pesa or your own bank account. Anything else goes out from Paystack itself.</div>';return}toaTo=b.dataset.to;bankForm=false;vToa()});
+  const chg=document.getElementById('bchg');if(chg)chg.onclick=ev=>{ev.preventDefault();bankForm=true;vToa()};
+  const sel=document.getElementById('bnk');
+  if(sel){K('toa-banks').then(L=>{sel.innerHTML='<option value="">Pick your bank</option>'+L.map(x=>`<option value="${e(x.code)}">${e(x.name)}</option>`).join('')}).catch(err=>{sel.innerHTML='<option value="">'+e(err.message)+'</option>'});
+    document.getElementById('bsave').onclick=async()=>{const bm=document.getElementById('bm'),o=sel.options[sel.selectedIndex];
+      try{await K('toa-bank-set',{key:document.getElementById('bkey').value,bank_code:sel.value,bank_name:o?o.text:'',account:document.getElementById('bacct').value});bankForm=false;vToa()}catch(err){bm.innerHTML='<div class="err">'+e(err.message)+'</div>'}}}
   box.querySelectorAll('[data-amt]').forEach(b=>b.onclick=()=>{const v=b.dataset.amt;toaAmt=isNaN(+v)?v:+v;vToa();if(v==='other')setTimeout(()=>document.getElementById('tamt')?.focus(),50)});
   let armed=false;
   document.getElementById('tgo').onclick=async()=>{
@@ -303,10 +371,11 @@ async function vToa(){
     const amt=toaAmt==='all'?Math.floor(bal||0):toaAmt==='other'?Math.floor(Number(document.getElementById('tamt')?.value||0)):Number(toaAmt||0);
     if(!(amt>=1)){m.innerHTML='<div class="err">Pick how much to take out.</div>';return}
     if(!key){m.innerHTML='<div class="err">Type your Toa key.</div>';return}
-    if(!armed){armed=true;b.textContent='Tap again: send KSh '+fmt(amt);m.innerHTML='<div class="meta" style="margin-top:8px">KSh '+fmt(amt)+' leaves the box for '+e(st.to)+'.</div>';setTimeout(()=>{armed=false;b.textContent='Toa to '+st.to},6000);return}
+    if(toaTo==='bank'&&!st.bank){m.innerHTML='<div class="err">Save your bank account first.</div>';return}
+    if(!armed){armed=true;b.textContent='Tap again: send KSh '+fmt(amt);m.innerHTML='<div class="meta" style="margin-top:8px">KSh '+fmt(amt)+' leaves the box for '+e(dest)+'.</div>';setTimeout(()=>{armed=false;b.textContent='Toa to '+dest},6000);return}
     b.disabled=true;b.textContent='Sending…';
-    try{const r=await K('toa',{key,amount:amt});toaAmt=null;m.innerHTML='';vToa();}
-    catch(err){b.disabled=false;armed=false;b.textContent='Toa to '+st.to;m.innerHTML='<div class="err">'+e(err.message)+'</div>'}
+    try{const r=await K('toa',{key,amount:amt,to:toaTo});toaAmt=null;m.innerHTML='';vToa();}
+    catch(err){b.disabled=false;armed=false;b.textContent='Toa to '+dest;m.innerHTML='<div class="err">'+e(err.message)+'</div>'}
   };
 }
 
