@@ -69,7 +69,7 @@ let sb=null; try{ sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKe
 let S=load();
 function load(){try{return JSON.parse(sessionStorage.getItem('boma'))||{}}catch(e){return{}}}
 function save(){try{sessionStorage.setItem('boma',JSON.stringify(S))}catch(e){}}
-const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Paystack'],['k3','K3'],['global','K3 Global']];
+const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Paystack'],['btc','Bitcoin'],['k3','K3'],['global','K3 Global']];
 const fmt=n=>Number(n||0).toLocaleString('en-KE');
 
 async function A(fn,extra){ const {data,error}=await sb.rpc(fn,Object.assign({secret:S.secret},extra||{})); if(error)throw error; return data; }
@@ -96,7 +96,7 @@ function render(){
   const t=S.tab||'overview';
   document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
-  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,k3:vK3,global:vGlobal}[t]||vOverview)();
+  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,btc:vBtc,k3:vK3,global:vGlobal}[t]||vOverview)();
 }
 
 function renderLogin(){
@@ -215,6 +215,8 @@ async function vListings(){
 // ---- BOMA BANK: the box. Confirmed money in, one key out. ----
 const FN=(CFG.supabaseUrl||'')+'/functions/v1/k3pay/';
 async function K(route,body){const r=await fetch(FN+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},body||{}))});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j;}
+const FNB=(CFG.supabaseUrl||'')+'/functions/v1/btc/';
+async function BT(route,body){const r=await fetch(FNB+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},body||{}))});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j;}
 const CUR=p=>p==='global'?'USD':'KSh';
 const money=(p,n)=>CUR(p)+' '+fmt(n);
 let toaAmt=null, toaTo='mpesa', bankForm=false;
@@ -281,6 +283,43 @@ async function vBank(){
       vBank();};
     vToa();
   }catch(err){ el.innerHTML='<h1>Paystack</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
+}
+
+async function vBtc(){
+  const el=document.getElementById('scr'); el.innerHTML='<h1>Bitcoin</h1><div class="empty">Loading…</div>';
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px';
+  const PR=['join','bc','earner','premium','chama','polaris_pro','realestates','rentpay','global'];
+  let st; try{st=await BT('admin-state')}catch(err){el.innerHTML='<h1>Bitcoin</h1><div class="err">'+e(err.message)+'</div><div class="row2"><button class="btn" data-tab="bank">← Back to Paystack</button></div>';el.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));return}
+  el.innerHTML=`<h1>Bitcoin</h1>
+  <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">International payments, priced and paid in sats. No dollars. 100,000,000 sats = 1 bitcoin. Money goes straight to your own wallet. Boma only watches.</p>
+  <div class="row2" style="margin-bottom:6px"><button class="btn" data-tab="bank">← Paystack</button><button class="btn" data-tab="k3">K3 →</button></div>
+  <h3 style="margin:18px 0 4px">${st.on?'✓ Bitcoin is on':'1 · Switch bitcoin on'}</h3>
+  ${st.on?`<div class="card"><div class="meta">${st.mode==='address'?'Your Bitcoin address (every bill uses it, each with its own exact amount):':'Your wallet\'s first address:'}<br><b style="font-family:var(--mono);word-break:break-all">${e(st.first_address)}</b><br><span style="color:var(--mut2)">It should match your Bitcoin address in Trust Wallet. Bills count as paid after ${st.confirmations} confirmation${st.confirmations>1?'s':''}.</span></div></div>`:''}
+  <details class="card" ${st.on?'':'open'}><summary style="cursor:pointer"><b>${st.on?'Change wallet':'Paste your Bitcoin address'}</b></summary>
+   <div class="meta">From Trust Wallet: the Bitcoin line that starts with <b>bc1</b> (or a zpub if your wallet has one). Never your secret words.</div>
+   <input id="xp" style="${inp};font-family:var(--mono)" placeholder="bc1…" autocomplete="off" autocapitalize="off" spellcheck="false">
+   <input id="xk" type="password" style="${inp}" placeholder="Your Toa key" autocomplete="off">
+   <div id="xm"></div><div class="row2"><button class="btn ok" id="xgo">${st.on?'Change wallet':'Switch bitcoin on'}</button></div></details>
+  <h3 style="margin:18px 0 4px">2 · Prices in sats</h3>
+  <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Only priced products can be paid in bitcoin. Prices stay in sats. They don't follow the dollar.</p>
+  ${st.prices.length?st.prices.map(p=>`<div class="card"><div class="meta"><b>${e(p.product)}</b> · ${Number(p.sats).toLocaleString('en-KE')} sats = ${(p.sats/1e8).toFixed(8)} BTC</div></div>`).join(''):'<div class="empty">Nothing priced yet.</div>'}
+  <div class="card"><div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">${PR.map(k=>`<button class="tab" data-pp="${k}" style="border:1px solid var(--line)">${k}</button>`).join('')}<button class="tab" data-pp="" style="border:1px solid var(--line)">Other</button></div>
+   <input id="pn" style="${inp}" placeholder="Product (tap one above, or type)"><input id="ps" type="number" inputmode="numeric" style="${inp}" placeholder="Price in sats (at least 546)">
+   <div id="pm"></div><div class="row2"><button class="btn ok" id="pgo">Save price</button></div></div>
+  <h3 style="margin:18px 0 4px">3 · Bills</h3>
+  <div id="bills"><div class="empty">Reading the chain…</div></div>`;
+  el.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
+  el.querySelectorAll('[data-pp]').forEach(b=>b.onclick=()=>{const n=document.getElementById('pn');n.value=b.dataset.pp;n.focus()});
+  document.getElementById('xgo').onclick=async()=>{const m=document.getElementById('xm'),x=document.getElementById('xp').value.trim(),k=document.getElementById('xk').value;
+    if(!/^([xyz]pub|bc1|1|3)/.test(x)){m.innerHTML='<div class="err">Paste the Bitcoin line that starts with bc1.</div>';return}
+    if(!k){m.innerHTML='<div class="err">Type your Toa key.</div>';return}
+    try{const r=await BT('admin-xpub',{xpub:x,key:k});m.innerHTML='<div class="meta" style="color:var(--green)">✓ On. First address: '+e(r.first_address)+'</div>';setTimeout(vBtc,2500)}catch(err){m.innerHTML='<div class="err">'+e(err.message)+'</div>'}};
+  document.getElementById('pgo').onclick=async()=>{const m=document.getElementById('pm');
+    try{await BT('admin-price',{product:document.getElementById('pn').value,sats:+document.getElementById('ps').value});vBtc()}catch(err){m.innerHTML='<div class="err">'+e(err.message)+'</div>'}};
+  BT('admin-bills').then(r=>{const box=document.getElementById('bills');if(!box)return;
+    box.innerHTML=`<div class="grid"><div class="tile a"><div class="n">${Number(r.paid_sats).toLocaleString('en-KE')}</div><div class="l">sats confirmed</div></div><div class="tile"><div class="n">${r.bills.length}</div><div class="l">bills</div></div></div>`+
+    (r.bills.length?r.bills.map(b=>`<div class="card"><h3>${b.status==='paid'?'✓':b.status==='seen'?'…':b.status==='short'?'½':'○'} ${e(b.product)} · ${Number(b.sats).toLocaleString('en-KE')} sats</h3><div class="meta">${e(b.contact)} · ${e(b.note)}<br><span style="font-family:var(--mono);word-break:break-all">${e(b.address)}</span><br><a href="https://mempool.space/address/${e(b.address)}" target="_blank" rel="noopener" style="color:inherit">See it on the chain</a> · ${new Date(b.created_at).toLocaleString('en-KE')}</div></div>`).join(''):'<div class="empty">No bills yet.</div>')}).catch(err=>{const box=document.getElementById('bills');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
 }
 
 async function vK3(){
