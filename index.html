@@ -370,10 +370,15 @@ async function vK3(){
     <h3 style="margin:22px 0 4px">🍵 What I fund · three cups</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">First cup, a stranger. Second, a friend. Third, family. Each project moves up one cup only after you mark its result delivered. Every step stays on the record, and every amount carries its M-Pesa code.</p>
     <div id="funds"><div class="empty">Loading…</div></div>
+
+    <h3 style="margin:22px 0 4px">⚡ Mutuma · deals</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Deals made on k3nya.com/deal. When a buyer approves, the worker's cut shows here. Send it by M-Pesa, then record the code. K3 keeps 2%.</p>
+    <div id="deals"><div class="empty">Loading…</div></div>
 `;
     el.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
     vLoans();
     vFunds();
+    vDeals();
     A('admin_ledger').then(async L=>{const box=document.getElementById('ledger');if(!box)return;L=L||{};
       const out=[];const sh=a=>a.slice(0,8)+'…'+a.slice(-6);
       if(L.btc){let j=null;for(const u of['https://mempool.space/api/address/','https://blockstream.info/api/address/']){try{const r=await fetch(u+L.btc);if(r.ok){j=await r.json();break}}catch(_){}}
@@ -407,6 +412,22 @@ async function vK3(){
   }catch(err){ el.innerHTML='<h1>K3</h1><div class="err">'+e(err.message||err)+'</div>'; }
 }
 
+async function vDeals(){
+  const box=document.getElementById('deals'); if(!box)return;
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px';
+  let D; try{D=await A('admin_deals')||[]}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>';return}
+  const due=D.filter(d=>d.status==='approved'), paid=D.filter(d=>['paid','done','approved','paid_out'].includes(d.status));
+  const inK3=paid.reduce((a,d)=>a+Number(d.price),0), owed=due.reduce((a,d)=>a+Number(d.payout),0), fees=D.filter(d=>d.status==='paid_out').reduce((a,d)=>a+Number(d.fee),0);
+  const lab={agreed:'Agreed · not paid yet',paid:'Paid · work under way',done:'Done · waiting for the buyer',approved:'Approved · pay the worker',paid_out:'Paid out ✓',disputed:'⚠️ Problem'};
+  box.innerHTML=`<div class="grid"><div class="tile a"><div class="n">KSh ${fmt(owed)}</div><div class="l">to pay out now</div></div><div class="tile"><div class="n">KSh ${fmt(fees)}</div><div class="l">K3's 2% earned</div></div></div>
+  <div class="meta" style="margin:6px 0 10px;color:var(--mut2)">Deal money paid in through M-Pesa so far: KSh ${fmt(inK3)}. It's the buyers' money until each deal is approved.</div>
+  ${D.length?D.map(d=>`<div class="card"><h3>${e(d.code)} · ${e(d.worker_name)} · KSh ${fmt(d.price)}</h3><div class="meta">${e(d.what)}${d.due?' · '+e(d.due):''}<br>${lab[d.status]||e(d.status)}${d.pay_ref?' · in: '+e(d.pay_ref):''}${d.payout_ref?' · out: '+e(d.payout_ref):''}
+   ${d.status==='approved'?`<br><b>Send KSh ${fmt(d.payout)} to ${e(d.worker_phone)}</b> (K3 keeps KSh ${fmt(d.fee)})`:''}</div>
+   ${d.status==='approved'?`<input data-dr="${d.id}" style="${inp}" placeholder="M-Pesa code of the payout" autocapitalize="characters"><button class="btn ok" data-dp="${d.id}">Mark paid out</button>`:''}</div>`).join(''):'<div class="empty">No deals yet.</div>'}`;
+  box.querySelectorAll('[data-dp]').forEach(b=>b.onclick=async()=>{const id=b.dataset.dp,r=box.querySelector(`[data-dr="${id}"]`).value.trim();b.disabled=true;
+    try{await A('admin_deal_payout',{p_id:+id,p_ref:r});vDeals()}catch(err){b.disabled=false;alert(err.message)}});
+}
 function bars(code){let h=0,x=0,out='';for(const ch of code){h=(h*31+ch.charCodeAt(0))>>>0;for(let k=0;k<4;k++){const w=1+((h>>(k*3))&3);if(k%2===0)out+=`<rect x="${x}" y="0" width="${w}" height="26" fill="currentColor"/>`;x+=w+1}}
  return `<svg viewBox="0 0 ${x} 26" height="26" style="width:${Math.min(x*1.4,220)}px;display:block;margin:6px 0 2px" aria-label="Code ${code}">${out}</svg>`}
 async function vFunds(){
