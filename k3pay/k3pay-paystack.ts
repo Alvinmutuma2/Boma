@@ -4,7 +4,7 @@
 //         POST /login  GET /inbox  POST /join  POST /send   (K3 Messages)
 //         GET /brands (public, verified only)  GET /seats  POST /brand (K3 Global members)
 //         POST /global-request (K3 Global by bank wire)
-//         POST /invite  GET /invite-open  POST /invite-ask  POST /chama-join  POST /admin-invites
+//         POST /invite  GET /invite-open  POST /invite-ask  POST /chama-join  POST /admin-invites  /admin-seats  /admin-seat-issue  /admin-shield
 //         POST /admin-threads  /admin-thread  /admin-reply  /admin-requests  /admin-grant   (you, with the Boma passphrase)
 //         POST /toa-state  /toa-set  /toa  /toa-banks  /toa-bank-set  /proof  /admin-pledges   (Toa: the box's only exit — Boma passphrase AND your Toa key)
 // Secret needed: PAYSTACK_SECRET_KEY (sk_test_... to test, sk_live_... for real money)
@@ -27,6 +27,7 @@ const PRODUCTS: Record<string, { prefix: string; amount: number; days: number | 
   earner: { prefix: "ER", amount: 3500, days: 30, currency: "KES" },  // every earner, after 3 free months
   premium: { prefix: "PR", amount: 5000, days: 30, currency: "KES" }, // Premium earner: KSh 2,500 the K3nyan, KSh 2,500 runs K3
   later: { prefix: "PL", amount: 200, days: 30, currency: "KES" },    // pay-later earners: KSh 200 upfront each month, the rest a loan in Boma
+  polaris_pro: { prefix: "PP", amount: 1500, days: 30, currency: "KES" }, // Polaris Pro recorder
 };
 const MEMBER = new Set(["join", "global"]); // products that open a K3 inbox
 const ALLOW = env("ALLOW_ORIGIN", "https://k3nya.com").split(",");
@@ -120,6 +121,8 @@ async function settle(ref: string) {
         : `🏅 Platinum-gold tick № ${String(g.seat).padStart(3, "0")}. You're verified on K3 Global. Press "List brand" to appear on k3nya.com/brands.` });
     }
     if (product === "join") await inviteJoined(ref, row.phone);
+    { const { data: s } = await db.from("k3_payments").select("seat").eq("id", ref).maybeSingle();
+      if (s?.seat) await db.from("k3_seats").update({ status: "paid", pay_ref: ref, paid_at: new Date().toISOString() }).eq("code", s.seat); }
     const expires = prod.days ? new Date(Date.now() + prod.days * 86400000).toISOString() : null;
     // Each payment gets its own code (codes are unique per payment). A returning member keeps their
     // first key in k3_users; /status hands that key back. Reusing it here is what left payments stuck.
@@ -202,6 +205,10 @@ Deno.serve(async (req) => {
       const want = String(b.product ?? "join");
       const product = PRODUCTS[want] && PRODUCTS[want].currency === "KES" ? want : "join"; // M-Pesa is KES only
       const price = PRODUCTS[product].amount; // never taken from the page
+      if (product === "join") {
+        const { data: m } = await db.from("k3_users").select("phone").eq("phone", p).maybeSingle();
+        if (m) return json(req, 409, { already: true, error: "You're already in K3. You paid your KSh 1 once. Sign in with your number and your K3 key or M-Pesa code." });
+      }
       const j = await ps("/charge", { method: "POST", body: JSON.stringify({
         email: p + "@k3nya.com", amount: price * 100, currency: "KES",
         mobile_money: { phone: "+" + p, provider: "mpesa" },
@@ -428,6 +435,54 @@ Deno.serve(async (req) => {
       const { data: bs } = await db.from("k3_brands").select("phone,name,category,country").order("name");
       const { data: tk } = await db.from("app_secrets").select("v").eq("k", "brand_tick").maybeSingle();
       return json(req, 200, { holder: tk?.v ?? null, brands: bs ?? [] });
+    }
+    // Seats: priced ahead, issued from Boma. Counted as money only once Paystack confirms.
+    if (route === "admin-seats" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
+      const out: Record<string, Record<string, number>> = {};
+      for (const pr of ["polaris_pro", "earner", "premium", "chama"]) {
+        out[pr] = {};
+        for (const st of ["open", "issued", "paid"]) {
+          const { count } = await db.from("k3_seats").select("code", { count: "exact", head: true }).eq("product", pr).eq("status", st);
+          out[pr][st] = count ?? 0;
+        }
+      }
+      const { data: recent } = await db.from("k3_seats").select("code,product,price,per,status,issued_to,issued_at,paid_at").neq("status", "open").order("issued_at", { ascending: false }).limit(50);
+      return json(req, 200, { counts: out, recent: recent ?? [] });
+    }
+    // issue the next open seat to a number: Paystack sends them the M-Pesa prompt for that seat's price
+    if (route === "admin-seat-issue" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
+      if (!KEY()) return json(req, 503, { error: "K3 Pay is not switched on yet." });
+      const p = phone254(b.phone), product = String(b.product ?? "");
+      if (!p || !PRODUCTS[product] || !["polaris_pro", "earner", "premium", "chama"].includes(product)) return json(req, 400, { error: "Pick a product and type a Safaricom number." });
+      const { data: seat } = await db.from("k3_seats").select("code,price").eq("product", product).eq("status", "open").order("code").limit(1).maybeSingle();
+      if (!seat) return json(req, 409, { error: "No open seats left for this product." });
+      await db.from("k3_seats").update({ status: "issued", issued_to: p, issued_at: new Date().toISOString() }).eq("code", seat.code).eq("status", "open");
+      const j = await ps("/charge", { method: "POST", body: JSON.stringify({ email: p + "@k3nya.com", amount: PRODUCTS[product].amount * 100, currency: "KES", mobile_money: { phone: "+" + p, provider: "mpesa" }, metadata: { product, phone: p, seat: seat.code } }) });
+      const ref = j?.data?.reference;
+      if (!j.status || !ref || j?.data?.status === "failed") return json(req, 502, { error: j?.data?.gateway_response || j.message || "M-Pesa did not accept the request", seat: seat.code });
+      await db.from("k3_payments").insert({ id: ref, phone: p, amount: PRODUCTS[product].amount, product, seat: seat.code });
+      return json(req, 200, { ok: true, seat: seat.code, ref, note: "Prompt sent. The seat counts as paid only when Paystack confirms." });
+    }
+    // Shield: your own books against Paystack's, so you never rely on one side's word
+    if (route === "admin-shield" && req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      if (!await isAdmin(b.secret)) return json(req, 403, { error: "unauthorized" });
+      const { data: mine } = await db.from("k3_payments").select("amount,product").eq("status", "paid").not("id", "like", "wire_%");
+      const ours = (mine ?? []).filter((r) => PRODUCTS[r.product]?.currency !== "USD").reduce((a, r) => a + Number(r.amount || 0), 0);
+      const tot = KEY() ? await ps("/transaction/totals") : {};
+      const kes = (tot?.data?.total_volume_by_currency ?? []).find((x: { currency: string }) => x.currency === "KES");
+      const st = KEY() ? await ps("/settlement?perPage=5") : {};
+      const { data: out } = await db.from("k3_toa").select("amount").eq("status", "landed");
+      return json(req, 200, {
+        ours_kes: ours, paystack_kes: kes ? Number(kes.amount) / 100 : null, balance_kes: KEY() ? await kesBalance() : null,
+        toa_out_kes: (out ?? []).reduce((a, r) => a + Number(r.amount || 0), 0),
+        settlements: (st?.data ?? []).map((s: { total_amount: number; status: string; settlement_date: string }) => ({ amount: Number(s.total_amount) / 100, status: s.status, date: s.settlement_date })),
+        live: KEY().startsWith("sk_live"),
+      });
     }
     if (route === "admin-invites" && req.method === "POST") {
       const b = await req.json().catch(() => ({}));

@@ -247,6 +247,14 @@ async function vBank(){
     <p style="color:var(--mut2);font-size:12px;margin:10px 0 16px;line-height:1.5">Records only. The money sits in your Paystack balance until Paystack pays it out to you, or you press Toa.</p>
     ${stuck.length?`<div class="card" style="border-color:var(--gold)"><h3>${stuck.length} payment${stuck.length>1?'s':''} not settled yet</h3><div class="meta">Paystack hasn't answered for these, or an old check got stuck. Ask Paystack again: anything it confirms moves into the box.</div><div id="rc-msg"></div><div class="row2"><button class="btn renew" id="rc">Re-check with Paystack</button></div></div>`:''}
 
+    <h3 style="margin:18px 0 4px">🛡 Shield · your books against Paystack's</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Never trust one side's word. Your own record of confirmed money, next to what Paystack reports. If they differ, you see it here first.</p>
+    <div id="shield"><div class="empty">Checking…</div></div>
+
+    <h3 style="margin:18px 0 4px">🎟 Seats · priced ahead, issued by you</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Seats are not money. A seat counts only when Paystack confirms its payment.</p>
+    <div id="seats"><div class="empty">Loading…</div></div>
+
     <h3 style="margin:18px 0 8px">Toa · the only exit</h3>
     <div id="toa"><div class="empty" style="padding:16px">Opening…</div></div>
 
@@ -285,6 +293,19 @@ async function vBank(){
       try{const r=await K('proof',{id:b.dataset.proof});out.innerHTML=`<div style="margin:4px 0 8px;padding:8px;border-left:3px solid ${r.found&&r.status==='success'?'var(--green)':'var(--gold)'};font-size:12px">${r.found?`Paystack says: <b>${e(r.status)}</b> · ${e(r.currency)} ${fmt(r.amount)} · ${e(r.channel||'')}${r.receipt?' · receipt '+e(r.receipt):''}<br>ref ${e(r.reference)} · ${r.paid_at?new Date(r.paid_at).toLocaleString('en-KE'):'not paid'}${r.live?'':' · test mode'}`:e(r.note)}</div>`}catch(err){out.innerHTML='<div class="err">'+e(err.message)+'</div>'}
       b.disabled=false;b.textContent='Proof'});
     vLoans();
+    K('admin-shield').then(s=>{const box=document.getElementById('shield');if(!box)return;const diff=s.paystack_kes==null?null:Math.round((s.paystack_kes-s.ours_kes)*100)/100;
+      box.innerHTML=`<div class="card"><div class="meta">Confirmed in your own records: <b>KSh ${fmt(s.ours_kes)}</b><br>Paystack says it received: <b>${s.paystack_kes==null?'—':'KSh '+fmt(s.paystack_kes)}</b><br>In your Paystack balance now: <b>${s.balance_kes==null?'—':'KSh '+fmt(s.balance_kes)}</b><br>Taken out with Toa: <b>KSh ${fmt(s.toa_out_kes)}</b></div>
+      <div class="meta" style="margin-top:8px;color:${diff===0||diff===null?'var(--green)':'var(--gold)'}">${diff===null?'Paystack did not answer.':diff===0?'✓ The two books match.':'⚠ They differ by KSh '+fmt(Math.abs(diff))+'. Press Proof on recent payments to find it.'}</div>
+      ${s.settlements.length?'<div class="meta" style="margin-top:8px">Last payouts to your bank: '+s.settlements.map(x=>`KSh ${fmt(x.amount)} · ${e(x.status)} · ${e(String(x.date||'').slice(0,10))}`).join('<br>')+'</div>':''}
+      <div class="meta" style="margin-top:8px;color:var(--mut2)">Your shield: Paystack pays out to your own bank on a schedule, so money doesn't sit with them; Toa empties the rest any time; and your records here never depend on Paystack's.${s.live?'':' (test mode)'}</div></div>`}).catch(err=>{const box=document.getElementById('shield');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
+    const vSeats=()=>K('admin-seats').then(r=>{const box=document.getElementById('seats');if(!box)return;const N={polaris_pro:'Polaris Pro · KSh 1,500 a month',earner:'Earner · KSh 3,500 a month',premium:'Premium earner · KSh 5,000 a month',chama:'Chama seat · KSh 2,000 once'};
+      const P={polaris_pro:1500,earner:3500,premium:5000,chama:2000};
+      box.innerHTML=Object.entries(r.counts).map(([k,c])=>`<div class="card"><h3>${N[k]}</h3><div class="meta">${fmt(c.open)} open · ${fmt(c.issued)} issued · <b style="color:var(--green)">${fmt(c.paid)} paid</b> = KSh ${fmt(c.paid*P[k])}</div>
+       <div class="row2"><input data-sp="${k}" inputmode="tel" placeholder="Their M-Pesa number" style="width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px"><button class="btn ok" data-si="${k}">Issue a seat</button></div><div data-sm="${k}"></div></div>`).join('')+
+       (r.recent.length?`<details class="card"><summary style="cursor:pointer">Recent seats · ${r.recent.length}</summary>${r.recent.map(x=>`<div class="meta">${x.status==='paid'?'✓':'…'} ${e(x.code)} · ${e(who(x.issued_to||''))} · ${e(x.status)}</div>`).join('')}</details>`:'');
+      box.querySelectorAll('[data-si]').forEach(b=>b.onclick=async()=>{const k=b.dataset.si,m=box.querySelector(`[data-sm="${k}"]`),ph=box.querySelector(`[data-sp="${k}"]`).value;b.disabled=true;
+        try{const x=await K('admin-seat-issue',{product:k,phone:ph});m.innerHTML=`<div class="meta" style="color:var(--green)">${e(x.seat)} sent. ${e(x.note)}</div>`}catch(err){m.innerHTML='<div class="err">'+e(err.message)+'</div>'}b.disabled=false})}).catch(err=>{const box=document.getElementById('seats');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
+    vSeats();
     const bt=async(set)=>{const box=document.getElementById('btick');if(!box)return;try{const r=await K('admin-brand-tick',set===undefined?{}:{phone:set});
       box.innerHTML=r.brands.length?r.brands.map(x=>`<div class="card"><div class="meta"><b>${e(x.name)}</b> · ${e(x.category||'')} ${e(x.country||'')}</div>${r.holder===x.phone?'<div class="meta" style="color:var(--green)">✅ Holds the green tick</div><div class="row2"><button class="btn" data-bt="">Take it back</button></div>':'<div class="row2"><button class="btn ok" data-bt="'+e(x.phone)+'">Give it the green tick</button></div>'}</div>`).join(''):'<div class="empty">No brands listed yet. While none holds it, the green tick stays yours.</div>';
       box.querySelectorAll('[data-bt]').forEach(b=>b.onclick=()=>bt(b.dataset.bt))}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>'}};
