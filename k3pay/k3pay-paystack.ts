@@ -506,6 +506,10 @@ Deno.serve(async (req) => {
       if (ref.length < 4) return json(req, 400, { error: "Enter the bank wire reference" });
       const { data: dup } = await db.from("k3_payments").select("id").eq("receipt", ref).maybeSingle();
       if (dup) return json(req, 409, { error: "That wire reference was already used" });
+      // your own cap: money typed by hand can never pass 10,000,000 in total (the database enforces it too)
+      const { data: hand } = await db.from("k3_payments").select("amount").like("id", "wire_%");
+      const handTotal = (hand ?? []).reduce((s, r) => s + Number(r.amount || 0), 0);
+      if (handTotal + PRODUCTS.global.amount > 10000000) return json(req, 409, { error: `Cap reached: money typed by hand can't pass 10,000,000 in total. It's at ${handTotal.toLocaleString("en-US")} now.` });
       const code = await welcome(email, makeCode("GL"), ref, "global");
       const { data: g } = await db.from("k3_users").update({ tier: "global", verified_at: new Date().toISOString() }).eq("phone", email).select("seat").maybeSingle();
       await db.from("k3_payments").insert({ id: "wire_" + hex(8), phone: email, amount: PRODUCTS.global.amount, product: "global", status: "paid", receipt: ref, code, done_at: new Date().toISOString() });
