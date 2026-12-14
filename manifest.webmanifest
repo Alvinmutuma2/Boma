@@ -1,6 +1,6 @@
 {
-  "name": "Mutuma",
-  "short_name": "Mutuma",
+  "name": "Volt",
+  "short_name": "Volt",
   "description": "Alvin Mutuma's private accounts and payments console.",
   "start_url": "./",
   "scope": "./",

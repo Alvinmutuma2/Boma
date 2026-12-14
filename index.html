@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
-<title>Mutuma</title>
+<title>Volt</title>
 <meta name="theme-color" content="#2d3d8f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -58,7 +58,7 @@
 </head>
 <body>
 <div id="app">
-  <div class="bar"><div class="wm"><span class="d"></span> MUTUMA</div><button class="lo" id="logout" style="display:none">log out</button></div>
+  <div class="bar"><div class="wm"><span class="d"></span> VOLT</div><button class="lo" id="logout" style="display:none">log out</button></div>
   <div class="tabs" id="tabs" style="display:none"></div>
   <div class="scr" id="scr"></div>
   <div class="foot" id="foot"></div>
@@ -92,7 +92,7 @@ function render(){
   const authed=S.authed&&S.secret;
   document.getElementById('logout').style.display=authed?'block':'none';
   document.getElementById('tabs').style.display=authed?'flex':'none';
-  document.getElementById('foot').textContent=authed?'Mutuma · one passphrase unlocks this. Keep it private; share only with trusted ops.':'';
+  document.getElementById('foot').textContent=authed?'Volt · one passphrase unlocks this. Keep it private; share only with trusted ops.':'';
   if(!authed){ renderLogin(); return; }
   const t=S.tab||'overview';
   document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}</button>`).join('');
@@ -103,7 +103,7 @@ function render(){
 function renderLogin(){
   document.getElementById('scr').innerHTML=`
   <div class="login">
-    <div class="mark">MUTUMA</div>
+    <div class="mark">VOLT</div>
     <p>Ops console for Polaris + Viwanda.<br>Enter your admin passphrase.</p>
     <input class="pw" id="pw" type="password" placeholder="passphrase" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button class="btn" id="go">Enter</button>
@@ -213,7 +213,7 @@ async function vListings(){
   }catch(e){ el.innerHTML='<h1>Listings</h1><div class="err">'+(e.message||e)+'</div>'; }
 }
 
-// ---- MUTUMA BANK: the box. Confirmed money in, one key out. ----
+// ---- VOLT BANK: the box. Confirmed money in, one key out. ----
 const FN=(CFG.supabaseUrl||'')+'/functions/v1/k3pay/';
 async function K(route,body){const r=await fetch(FN+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},body||{}))});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j;}
 const FNB=(CFG.supabaseUrl||'')+'/functions/v1/btc/';
@@ -227,7 +227,7 @@ async function vBank(){
   const who=p=>/^254\d{9}$/.test(p)?'0'+p.slice(3,6)+' '+p.slice(6,9)+' '+p.slice(9):p;
   try{
     const rows=await A('admin_bank');
-    // Confirmed = Paystack verified it. A grant typed into Mutuma by hand is not confirmed money.
+    // Confirmed = Paystack verified it. A grant typed into Volt by hand is not confirmed money.
     const conf=rows.filter(r=>r.status==='paid'&&!String(r.id).startsWith('wire_')).sort((a,b)=>new Date(a.done_at||a.created_at)-new Date(b.done_at||b.created_at));
     const hand=rows.filter(r=>r.status==='paid'&&String(r.id).startsWith('wire_'));
     const stuck=rows.filter(r=>r.status==='waiting'||r.status==='settling');
@@ -293,7 +293,7 @@ async function vBtc(){
   const PR=['join','bc','earner','premium','chama','polaris_pro','realestates','rentpay','global'];
   let st; try{st=await BT('admin-state')}catch(err){el.innerHTML='<h1>Bitcoin</h1><div class="err">'+e(err.message)+'</div><div class="row2"><button class="btn" data-tab="bank">← Back to Paystack</button></div>';el.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));return}
   el.innerHTML=`<h1>Bitcoin</h1>
-  <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">International payments, priced and paid in sats. No dollars. 100,000,000 sats = 1 bitcoin. Money goes straight to your own wallet. Mutuma only watches.</p>
+  <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">International payments, priced and paid in sats. No dollars. 100,000,000 sats = 1 bitcoin. Money goes straight to your own wallet. Volt only watches.</p>
   <div class="row2" style="margin-bottom:6px"><button class="btn" data-tab="bank">← Paystack</button><button class="btn" data-tab="k3">K3 →</button></div>
   <h3 style="margin:18px 0 4px">${st.on?'✓ Bitcoin is on':'1 · Switch bitcoin on'}</h3>
   ${st.on?`<div class="card"><div class="meta">${st.mode==='address'?'Your Bitcoin address (every bill uses it, each with its own exact amount):':'Your wallet\'s first address:'}<br><b style="font-family:var(--mono);word-break:break-all">${e(st.first_address)}</b><br><span style="color:var(--mut2)">It should match your Bitcoin address in Trust Wallet. Bills count as paid after ${st.confirmations} confirmation${st.confirmations>1?'s':''}.</span></div></div>`:''}
@@ -334,7 +334,7 @@ async function vK3(){
     <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">K3's own side. Seats, people, promises, loans and what you fund. None of this is money in the box until Paystack confirms it. That side lives under the Paystack tab.</p>
     <div class="row2" style="margin-bottom:6px"><button class="btn" data-tab="bank">← Back to Paystack</button></div>
     <h3 style="margin:18px 0 4px">⛓ Makers' Ledger · view only</h3>
-    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Your Bitcoin and Ethereum addresses, read from the public chains. Mutuma can look, never move. Not counted as K3 money.</p>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Your Bitcoin and Ethereum addresses, read from the public chains. Volt can look, never move. Not counted as K3 money.</p>
     <div id="ledger"><div class="empty">Reading the chain…</div></div>
 
     <h3 style="margin:18px 0 4px">🧪 Scenario · Nexus (NEX)</h3>
@@ -346,10 +346,10 @@ async function vK3(){
     <div id="seats"><div class="empty">Loading…</div></div>
 
     <h3 style="margin:22px 0 4px">✋ By hand · not confirmed</h3>
-    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Typed into Mutuma. No payment provider confirmed it, so the box doesn't count it.</p>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Typed into Volt. No payment provider confirmed it, so the box doesn't count it.</p>
     ${hand.length?'':'<div class="empty">Nothing typed in by hand.</div>'}
     ${hand.length?`
-    ${hand.map(r=>`<div class="card"><h3>${money(r.product,r.amount)} · ${e(r.product)}</h3><div class="meta">${e(r.phone)}<br>Reference typed in Mutuma: <span style="font-family:var(--mono)">${e(r.receipt||'')}</span><br>No payment provider confirmed this money, so the box doesn't count it.</div></div>`).join('')}`:''}
+    ${hand.map(r=>`<div class="card"><h3>${money(r.product,r.amount)} · ${e(r.product)}</h3><div class="meta">${e(r.phone)}<br>Reference typed in Volt: <span style="font-family:var(--mono)">${e(r.receipt||'')}</span><br>No payment provider confirmed this money, so the box doesn't count it.</div></div>`).join('')}`:''}
 
     <h3 style="margin:22px 0 4px">📣 Sharers · who brings people to K3</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Every invite link, who made it, and what happened: opened, asked to join, joined.</p>
@@ -371,7 +371,7 @@ async function vK3(){
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">First cup, a stranger. Second, a friend. Third, family. Each project moves up one cup only after you mark its result delivered. Every step stays on the record, and every amount carries its M-Pesa code.</p>
     <div id="funds"><div class="empty">Loading…</div></div>
 
-    <h3 style="margin:22px 0 4px">⚡ Mutuma · deals</h3>
+    <h3 style="margin:22px 0 4px">⚡ Volt · deals</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Deals made on k3nya.com/deal. When a buyer approves, the worker's cut shows here. Send it by M-Pesa, then record the code. K3 keeps 2%.</p>
     <div id="deals"><div class="empty">Loading…</div></div>
 `;
@@ -489,7 +489,7 @@ async function vToa(){
   const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px;font-family:var(--mono)';
   let st; try{st=await K('toa-state')}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>';return}
   if(!st.keySet){
-    box.innerHTML=`<div class="card"><h3>Set your Toa key</h3><div class="meta">This key is the only way money leaves the box. It's separate from the Mutuma passphrase, so an operator can never take money out.<br><br>Mutuma never stores it, only a scrambled copy. Once set, it can't be changed from here. Write it down somewhere safe.</div>
+    box.innerHTML=`<div class="card"><h3>Set your Toa key</h3><div class="meta">This key is the only way money leaves the box. It's separate from the Volt passphrase, so an operator can never take money out.<br><br>Volt never stores it, only a scrambled copy. Once set, it can't be changed from here. Write it down somewhere safe.</div>
       <input id="tk1" type="password" style="${inp}" placeholder="Toa key, 12+ characters" autocomplete="new-password">
       <input id="tk2" type="password" style="${inp}" placeholder="Type it again" autocomplete="new-password">
       <div id="tm"></div><div class="row2"><button class="btn ok" id="tset">Lock the key</button></div></div>`;
