@@ -1,7 +1,7 @@
 {
-  "name": "Boma — ops console",
-  "short_name": "Boma",
-  "description": "Admin console for Polaris + Viwanda: pending, confirmations, listings, inquiries.",
+  "name": "Mutuma",
+  "short_name": "Mutuma",
+  "description": "Alvin Mutuma's private accounts and payments console.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
