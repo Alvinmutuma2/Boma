@@ -67,6 +67,7 @@
 const CFG=window.BOMA_CFG||{};
 let sb=null; try{ sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey);}catch(e){}
 let S=load();
+if(S.secret)S.secret=String(S.secret).trim().toLowerCase(); // the passphrase is stored in lowercase; phones capitalise the first letter
 function load(){try{return JSON.parse(sessionStorage.getItem('boma'))||{}}catch(e){return{}}}
 function save(){try{sessionStorage.setItem('boma',JSON.stringify(S))}catch(e){}}
 const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Paystack'],['btc','Bitcoin'],['k3','K3'],['global','K3 Global']];
@@ -79,7 +80,7 @@ document.getElementById('logout').onclick=()=>{ S={}; save(); render(); };
 async function doLogin(){
   const pw=(document.getElementById('pw')||{}).value||'';
   if(!pw)return;
-  S.secret=(pw||'').trim();
+  S.secret=(pw||'').trim().toLowerCase();
   const el=document.getElementById('scr');
   try{ await A('admin_overview'); S.authed=true; save(); go('overview'); }
   catch(e){ S.secret=null; save(); const m=(e&&(e.message||e.error_description||e.hint))||String(e); const c=(e&&e.code)||'';
@@ -104,7 +105,7 @@ function renderLogin(){
   <div class="login">
     <div class="mark">BOMA</div>
     <p>Ops console for Polaris + Viwanda.<br>Enter your admin passphrase.</p>
-    <input class="pw" id="pw" type="password" placeholder="passphrase" autocomplete="off">
+    <input class="pw" id="pw" type="password" placeholder="passphrase" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button class="btn" id="go">Enter</button>
     <div id="loginerr"></div>
   </div>`;
