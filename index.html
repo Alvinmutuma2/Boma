@@ -380,11 +380,16 @@ async function vK3(){
     <h3 style="margin:22px 0 4px">⚡ Volt · deals</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Deals made on k3nya.com/deal. When a buyer approves, the worker's cut shows here. Send it by M-Pesa, then record the code. K3 keeps 2%.</p>
     <div id="deals"><div class="empty">Loading…</div></div>
+
+    <h3 style="margin:22px 0 4px">📲 K3 Pay app · what people tap</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">k3nya.com/pay: taps in the last 7 days, and who asked to be told when something opens.</p>
+    <div id="payapp"><div class="empty">Loading…</div></div>
 `;
     el.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
     vLoans();
     vFunds();
     vDeals();
+    vPayApp();
     A('admin_ledger').then(async L=>{const box=document.getElementById('ledger');if(!box)return;L=L||{};
       const out=[];const sh=a=>a.slice(0,8)+'…'+a.slice(-6);
       if(L.btc){let j=null;for(const u of['https://mempool.space/api/address/','https://blockstream.info/api/address/']){try{const r=await fetch(u+L.btc);if(r.ok){j=await r.json();break}}catch(_){}}
@@ -439,6 +444,17 @@ async function vPsCheck(){
    <div class="meta" style="margin-top:12px;color:var(--mut2)">Webhook address to have in Paystack (Settings → API keys & webhooks):<br><span style="font-family:var(--mono);word-break:break-all">${e(c.webhook_url)}</span></div></details>`:''}
   <div class="meta" style="color:var(--mut2);margin:6px 0 0">Checked ${when(c.checked_at)} · <a href="#" id="psr" style="color:inherit">check again</a></div>`;
   document.getElementById('psr').onclick=ev=>{ev.preventDefault();box.innerHTML='<div class="empty">Asking Paystack…</div>';vPsCheck()};
+}
+async function vPayApp(){
+  const box=document.getElementById('payapp'); if(!box)return;
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const W={branches:'Branches ✓✓',loans:'Borrow money',global_receive:'Get paid from abroad'};
+  let d; try{d=await A('admin_pay_app')||{}}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>';return}
+  const T=d.taps||[],X=d.wants||[];
+  const by={};X.forEach(w=>{by[w.what]=(by[w.what]||0)+1});
+  box.innerHTML=`<div class="card"><h3>Taps · 7 days</h3>${T.length?T.map(t=>`<div class="meta" style="display:flex;justify-content:space-between;padding:4px 0"><span>${e(t.path)}</span><b>${fmt(t.n)}${t.people?` · ${fmt(t.people)} signed in`:''}</b></div>`).join(''):'<div class="meta">No taps yet.</div>'}</div>
+  <div class="card"><h3>Tell me when it opens</h3>${Object.keys(W).map(k=>`<div class="meta" style="display:flex;justify-content:space-between;padding:4px 0"><span>${W[k]}</span><b>${fmt(by[k]||0)} waiting</b></div>`).join('')}
+  ${X.length?`<details style="margin-top:8px"><summary class="meta" style="cursor:pointer">Their numbers</summary>${X.map(w=>`<div class="meta">${e(W[w.what]||w.what)} · ${e(w.phone)} · ${new Date(w.at).toLocaleDateString('en-KE')}</div>`).join('')}</details>`:''}</div>`;
 }
 async function vDeals(){
   const box=document.getElementById('deals'); if(!box)return;
