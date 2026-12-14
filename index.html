@@ -446,12 +446,12 @@ async function vDeals(){
   const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px';
   let D; try{D=await A('admin_deals')||[]}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>';return}
   const due=D.filter(d=>d.status==='approved'), paid=D.filter(d=>['paid','done','approved','paid_out'].includes(d.status));
-  const inK3=paid.reduce((a,d)=>a+Number(d.price),0), owed=due.reduce((a,d)=>a+Number(d.payout),0), fees=D.filter(d=>d.status==='paid_out').reduce((a,d)=>a+Number(d.fee),0);
+  const inK3=paid.reduce((a,d)=>a+Number(d.buyer_paid??d.price),0), owed=due.reduce((a,d)=>a+Number(d.payout),0), fees=D.filter(d=>d.status==='paid_out').reduce((a,d)=>a+Number(d.fee),0);
   const lab={agreed:'Agreed · not paid yet',paid:'Paid · work under way',done:'Done · waiting for the buyer',approved:'Approved · pay the worker',paid_out:'Paid out ✓',disputed:'⚠️ Problem'};
   box.innerHTML=`<div class="grid"><div class="tile a"><div class="n">KSh ${fmt(owed)}</div><div class="l">to pay out now</div></div><div class="tile"><div class="n">KSh ${fmt(fees)}</div><div class="l">K3's 2% earned</div></div></div>
   <div class="meta" style="margin:6px 0 10px;color:var(--mut2)">Deal money paid in through M-Pesa so far: KSh ${fmt(inK3)}. It's the buyers' money until each deal is approved.</div>
   ${D.length?D.map(d=>`<div class="card"><h3>${e(d.code)} · ${e(d.worker_name)} · KSh ${fmt(d.price)}</h3><div class="meta">${e(d.what)}${d.due?' · '+e(d.due):''}<br>${lab[d.status]||e(d.status)}${d.pay_ref?' · in: '+e(d.pay_ref):''}${d.payout_ref?' · out: '+e(d.payout_ref):''}
-   ${d.status==='approved'?`<br><b>Send KSh ${fmt(d.payout)} to ${e(d.worker_phone)}</b> (K3 keeps KSh ${fmt(d.fee)})`:''}</div>
+   ${d.status==='approved'?`<br><b>Send KSh ${fmt(d.payout)} to ${e(d.worker_phone)}</b> (K3 keeps KSh ${fmt(d.fee)}${Number(d.send_fee)?` · the buyer paid KSh ${fmt(d.send_fee)} for this sending`:''})`:''}</div>
    ${d.status==='approved'?`<input data-dr="${d.id}" style="${inp}" placeholder="M-Pesa code of the payout" autocapitalize="characters"><button class="btn ok" data-dp="${d.id}">Mark paid out</button>`:''}</div>`).join(''):'<div class="empty">No deals yet.</div>'}`;
   box.querySelectorAll('[data-dp]').forEach(b=>b.onclick=async()=>{const id=b.dataset.dp,r=box.querySelector(`[data-dr="${id}"]`).value.trim();b.disabled=true;
     try{await A('admin_deal_payout',{p_id:+id,p_ref:r});vDeals()}catch(err){b.disabled=false;alert(err.message)}});
