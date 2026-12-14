@@ -69,7 +69,7 @@ let sb=null; try{ sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKe
 let S=load();
 function load(){try{return JSON.parse(sessionStorage.getItem('boma'))||{}}catch(e){return{}}}
 function save(){try{sessionStorage.setItem('boma',JSON.stringify(S))}catch(e){}}
-const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Boma Bank'],['global','K3 Global']];
+const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Paystack'],['k3','K3'],['global','K3 Global']];
 const fmt=n=>Number(n||0).toLocaleString('en-KE');
 
 async function A(fn,extra){ const {data,error}=await sb.rpc(fn,Object.assign({secret:S.secret},extra||{})); if(error)throw error; return data; }
@@ -96,7 +96,7 @@ function render(){
   const t=S.tab||'overview';
   document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
-  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,global:vGlobal}[t]||vOverview)();
+  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,k3:vK3,global:vGlobal}[t]||vOverview)();
 }
 
 function renderLogin(){
@@ -219,7 +219,7 @@ const CUR=p=>p==='global'?'USD':'KSh';
 const money=(p,n)=>CUR(p)+' '+fmt(n);
 let toaAmt=null, toaTo='mpesa', bankForm=false;
 async function vBank(){
-  const el=document.getElementById('scr'); el.innerHTML='<h1>Boma Bank</h1><div class="empty">Loading…</div>';
+  const el=document.getElementById('scr'); el.innerHTML='<h1>Paystack</h1><div class="empty">Loading…</div>';
   const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const who=p=>/^254\d{9}$/.test(p)?'0'+p.slice(3,6)+' '+p.slice(6,9)+' '+p.slice(9):p;
   try{
@@ -235,7 +235,7 @@ async function vBank(){
     // one ticket per person, numbered in the order their first confirmed money landed
     const T=new Map(); conf.forEach(r=>{if(!T.has(r.phone))T.set(r.phone,{phone:r.phone,no:T.size+1,first:r.done_at||r.created_at,pays:[]});T.get(r.phone).pays.push(r);});
     const tickets=[...T.values()].reverse();
-    el.innerHTML=`<h1>Boma Bank</h1>
+    el.innerHTML=`<h1>Paystack</h1>
     <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">The box. Only money Paystack confirmed counts. One way in. One key out.</p>
     <div class="grid">
       <div class="tile a"><div class="n">KSh ${fmt(kes)}</div><div class="l">confirmed in the box</div></div>
@@ -245,12 +245,54 @@ async function vBank(){
     </div>
     ${usd?`<div class="card"><div class="meta">Plus <b>USD ${fmt(usd)}</b> confirmed by card.</div></div>`:''}
     <p style="color:var(--mut2);font-size:12px;margin:10px 0 16px;line-height:1.5">Records only. The money sits in your Paystack balance until Paystack pays it out to you, or you press Toa.</p>
+    <div class="row2" style="margin-bottom:6px"><button class="btn" data-tab="k3">K3 side: seats, loans, pledges, funds →</button></div>
     ${stuck.length?`<div class="card" style="border-color:var(--gold)"><h3>${stuck.length} payment${stuck.length>1?'s':''} not settled yet</h3><div class="meta">Paystack hasn't answered for these, or an old check got stuck. Ask Paystack again: anything it confirms moves into the box.</div><div id="rc-msg"></div><div class="row2"><button class="btn renew" id="rc">Re-check with Paystack</button></div></div>`:''}
 
     <h3 style="margin:18px 0 4px">🛡 Shield · your books against Paystack's</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Never trust one side's word. Your own record of confirmed money, next to what Paystack reports. If they differ, you see it here first.</p>
     <div id="shield"><div class="empty">Checking…</div></div>
 
+
+    <h3 style="margin:18px 0 8px">Toa · the only exit</h3>
+    <div id="toa"><div class="empty" style="padding:16px">Opening…</div></div>
+
+    <h3 style="margin:18px 0 4px">✓ Confirmed by Paystack · ${T.size} ticket${T.size===1?'':'s'}</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">What makes it legit: Paystack signs every notice with your secret key, and K3 then asks Paystack itself (verify) for the reference, amount and currency before it counts. Tap Proof to ask Paystack again, live.</p>
+    ${tickets.length?tickets.map(t=>{const sum={};t.pays.forEach(p=>{const c=CUR(p.product);sum[c]=(sum[c]||0)+Number(p.amount||0)});return `<div class="card"><h3>Ticket № ${String(t.no).padStart(3,'0')} · ${e(who(t.phone))}</h3>
+      <div class="meta">Put in: <b>${Object.entries(sum).map(([c,n])=>c+' '+fmt(n)).join(' + ')}</b> · ${t.pays.length} payment${t.pays.length>1?'s':''}<br>${t.pays.map(p=>`${e(p.product)} · ${money(p.product,p.amount)} · <span style="font-family:var(--mono)">${e(p.receipt||'')}</span> <button class="tab" data-proof="${e(p.id)}" style="border:1px solid var(--line);padding:2px 8px;font-size:12px">Proof</button><div data-pf="${e(p.id)}"></div>`).join('')}<br><span style="color:var(--mut2)">First in ${new Date(t.first).toLocaleString('en-KE')}</span></div></div>`}).join('')
+      :'<div class="empty">No confirmed money yet. The first KSh 1 Paystack confirms opens Ticket № 001.</div>'}
+
+
+    ${failed.length?`<details style="margin-top:16px"><summary style="color:var(--mut);font-size:13px;cursor:pointer">Not paid · ${failed.length}</summary>
+    ${failed.map(r=>`<div class="card" style="margin-top:8px"><div class="meta">✗ ${e(who(r.phone))} · ${e(r.reason||'Not completed')}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')}</details>`:''}`;
+
+    el.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
+    el.querySelectorAll('[data-proof]').forEach(b=>b.onclick=async()=>{const out=el.querySelector(`[data-pf="${b.dataset.proof}"]`);b.disabled=true;b.textContent='Asking…';
+      try{const r=await K('proof',{id:b.dataset.proof});out.innerHTML=`<div style="margin:4px 0 8px;padding:8px;border-left:3px solid ${r.found&&r.status==='success'?'var(--green)':'var(--gold)'};font-size:12px">${r.found?`Paystack says: <b>${e(r.status)}</b> · ${e(r.currency)} ${fmt(r.amount)} · ${e(r.channel||'')}${r.receipt?' · receipt '+e(r.receipt):''}<br>ref ${e(r.reference)} · ${r.paid_at?new Date(r.paid_at).toLocaleString('en-KE'):'not paid'}${r.live?'':' · test mode'}`:e(r.note)}</div>`}catch(err){out.innerHTML='<div class="err">'+e(err.message)+'</div>'}
+      b.disabled=false;b.textContent='Proof'});
+    K('admin-shield').then(s=>{const box=document.getElementById('shield');if(!box)return;const diff=s.paystack_kes==null?null:Math.round((s.paystack_kes-s.ours_kes)*100)/100;
+      box.innerHTML=`<div class="card"><div class="meta">Confirmed in your own records: <b>KSh ${fmt(s.ours_kes)}</b><br>Paystack says it received: <b>${s.paystack_kes==null?'—':'KSh '+fmt(s.paystack_kes)}</b><br>In your Paystack balance now: <b>${s.balance_kes==null?'—':'KSh '+fmt(s.balance_kes)}</b><br>Taken out with Toa: <b>KSh ${fmt(s.toa_out_kes)}</b></div>
+      <div class="meta" style="margin-top:8px;color:${diff===0||diff===null?'var(--green)':'var(--gold)'}">${diff===null?'Paystack did not answer.':diff===0?'✓ The two books match.':'⚠ They differ by KSh '+fmt(Math.abs(diff))+'. Press Proof on recent payments to find it.'}</div>
+      ${s.settlements.length?'<div class="meta" style="margin-top:8px">Last payouts to your bank: '+s.settlements.map(x=>`KSh ${fmt(x.amount)} · ${e(x.status)} · ${e(String(x.date||'').slice(0,10))}`).join('<br>')+'</div>':''}
+      <div class="meta" style="margin-top:8px;color:var(--mut2)">Your shield: Paystack pays out to your own bank on a schedule, so money doesn't sit with them; Toa empties the rest any time; and your records here never depend on Paystack's.${s.live?'':' (test mode)'}</div></div>`}).catch(err=>{const box=document.getElementById('shield');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
+    const rc=document.getElementById('rc');
+    if(rc)rc.onclick=async()=>{rc.disabled=true;rc.textContent='Asking Paystack…';
+      for(const r of stuck){try{await fetch(FN+'status?id='+encodeURIComponent(r.id))}catch(x){}}
+      vBank();};
+    vToa();
+  }catch(err){ el.innerHTML='<h1>Paystack</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
+}
+
+async function vK3(){
+  const el=document.getElementById('scr'); el.innerHTML='<h1>K3</h1><div class="empty">Loading…</div>';
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const who=p=>/^254\d{9}$/.test(p)?'0'+p.slice(3,6)+' '+p.slice(6,9)+' '+p.slice(9):p;
+  try{
+    const rows=await A('admin_bank');
+    const hand=rows.filter(r=>r.status==='paid'&&String(r.id).startsWith('wire_'));
+    el.innerHTML=`<h1>K3</h1>
+    <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">K3's own side. Seats, people, promises, loans and what you fund. None of this is money in the box until Paystack confirms it. That side lives under the Paystack tab.</p>
+    <div class="row2" style="margin-bottom:6px"><button class="btn" data-tab="bank">← Back to Paystack</button></div>
     <h3 style="margin:18px 0 4px">⛓ Makers' Ledger · view only</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Your Bitcoin and Ethereum addresses, read from the public chains. Boma can look, never move. Not counted as K3 money.</p>
     <div id="ledger"><div class="empty">Reading the chain…</div></div>
@@ -262,15 +304,6 @@ async function vBank(){
     <h3 style="margin:18px 0 4px">🎟 Seats · priced ahead, issued by you</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Seats are not money. A seat counts only when Paystack confirms its payment.</p>
     <div id="seats"><div class="empty">Loading…</div></div>
-
-    <h3 style="margin:18px 0 8px">Toa · the only exit</h3>
-    <div id="toa"><div class="empty" style="padding:16px">Opening…</div></div>
-
-    <h3 style="margin:18px 0 4px">✓ Confirmed by Paystack · ${T.size} ticket${T.size===1?'':'s'}</h3>
-    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">What makes it legit: Paystack signs every notice with your secret key, and K3 then asks Paystack itself (verify) for the reference, amount and currency before it counts. Tap Proof to ask Paystack again, live.</p>
-    ${tickets.length?tickets.map(t=>{const sum={};t.pays.forEach(p=>{const c=CUR(p.product);sum[c]=(sum[c]||0)+Number(p.amount||0)});return `<div class="card"><h3>Ticket № ${String(t.no).padStart(3,'0')} · ${e(who(t.phone))}</h3>
-      <div class="meta">Put in: <b>${Object.entries(sum).map(([c,n])=>c+' '+fmt(n)).join(' + ')}</b> · ${t.pays.length} payment${t.pays.length>1?'s':''}<br>${t.pays.map(p=>`${e(p.product)} · ${money(p.product,p.amount)} · <span style="font-family:var(--mono)">${e(p.receipt||'')}</span> <button class="tab" data-proof="${e(p.id)}" style="border:1px solid var(--line);padding:2px 8px;font-size:12px">Proof</button><div data-pf="${e(p.id)}"></div>`).join('')}<br><span style="color:var(--mut2)">First in ${new Date(t.first).toLocaleString('en-KE')}</span></div></div>`}).join('')
-      :'<div class="empty">No confirmed money yet. The first KSh 1 Paystack confirms opens Ticket № 001.</div>'}
 
     <h3 style="margin:22px 0 4px">✋ By hand · not confirmed</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Typed into Boma. No payment provider confirmed it, so the box doesn't count it.</p>
@@ -297,20 +330,10 @@ async function vBank(){
     <h3 style="margin:22px 0 4px">🍵 What I fund · three cups</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">First cup, a stranger. Second, a friend. Third, family. Each project moves up one cup only after you mark its result delivered. Every step stays on the record, and every amount carries its M-Pesa code.</p>
     <div id="funds"><div class="empty">Loading…</div></div>
-
-    ${failed.length?`<details style="margin-top:16px"><summary style="color:var(--mut);font-size:13px;cursor:pointer">Not paid · ${failed.length}</summary>
-    ${failed.map(r=>`<div class="card" style="margin-top:8px"><div class="meta">✗ ${e(who(r.phone))} · ${e(r.reason||'Not completed')}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')}</details>`:''}`;
-
-    el.querySelectorAll('[data-proof]').forEach(b=>b.onclick=async()=>{const out=el.querySelector(`[data-pf="${b.dataset.proof}"]`);b.disabled=true;b.textContent='Asking…';
-      try{const r=await K('proof',{id:b.dataset.proof});out.innerHTML=`<div style="margin:4px 0 8px;padding:8px;border-left:3px solid ${r.found&&r.status==='success'?'var(--green)':'var(--gold)'};font-size:12px">${r.found?`Paystack says: <b>${e(r.status)}</b> · ${e(r.currency)} ${fmt(r.amount)} · ${e(r.channel||'')}${r.receipt?' · receipt '+e(r.receipt):''}<br>ref ${e(r.reference)} · ${r.paid_at?new Date(r.paid_at).toLocaleString('en-KE'):'not paid'}${r.live?'':' · test mode'}`:e(r.note)}</div>`}catch(err){out.innerHTML='<div class="err">'+e(err.message)+'</div>'}
-      b.disabled=false;b.textContent='Proof'});
+`;
+    el.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
     vLoans();
     vFunds();
-    K('admin-shield').then(s=>{const box=document.getElementById('shield');if(!box)return;const diff=s.paystack_kes==null?null:Math.round((s.paystack_kes-s.ours_kes)*100)/100;
-      box.innerHTML=`<div class="card"><div class="meta">Confirmed in your own records: <b>KSh ${fmt(s.ours_kes)}</b><br>Paystack says it received: <b>${s.paystack_kes==null?'—':'KSh '+fmt(s.paystack_kes)}</b><br>In your Paystack balance now: <b>${s.balance_kes==null?'—':'KSh '+fmt(s.balance_kes)}</b><br>Taken out with Toa: <b>KSh ${fmt(s.toa_out_kes)}</b></div>
-      <div class="meta" style="margin-top:8px;color:${diff===0||diff===null?'var(--green)':'var(--gold)'}">${diff===null?'Paystack did not answer.':diff===0?'✓ The two books match.':'⚠ They differ by KSh '+fmt(Math.abs(diff))+'. Press Proof on recent payments to find it.'}</div>
-      ${s.settlements.length?'<div class="meta" style="margin-top:8px">Last payouts to your bank: '+s.settlements.map(x=>`KSh ${fmt(x.amount)} · ${e(x.status)} · ${e(String(x.date||'').slice(0,10))}`).join('<br>')+'</div>':''}
-      <div class="meta" style="margin-top:8px;color:var(--mut2)">Your shield: Paystack pays out to your own bank on a schedule, so money doesn't sit with them; Toa empties the rest any time; and your records here never depend on Paystack's.${s.live?'':' (test mode)'}</div></div>`}).catch(err=>{const box=document.getElementById('shield');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
     A('admin_ledger').then(async L=>{const box=document.getElementById('ledger');if(!box)return;L=L||{};
       const out=[];const sh=a=>a.slice(0,8)+'…'+a.slice(-6);
       if(L.btc){let j=null;for(const u of['https://mempool.space/api/address/','https://blockstream.info/api/address/']){try{const r=await fetch(u+L.btc);if(r.ok){j=await r.json();break}}catch(_){}}
@@ -341,12 +364,7 @@ async function vBank(){
       const by={};I.forEach(x=>{const s=by[x.inviter]=by[x.inviter]||{p:x.inviter,sent:0,opened:0,asked:0,joined:0,rows:[]};s.sent++;if(x.status!=='sent')s.opened++;if(x.status==='asked')s.asked++;if(x.status==='joined')s.joined++;s.rows.push(x)});
       box.innerHTML=Object.values(by).sort((a,b)=>b.joined-a.joined||b.asked-a.asked||b.sent-a.sent).map((s,n)=>`<div class="card"><h3>${n+1}. ${e(who(s.p))} · ${s.joined} joined</h3><div class="meta">${s.sent} sent · ${s.opened} opened · ${s.asked} asked to join<br>${s.rows.slice(0,6).map(r=>`${r.status==='joined'?'🎉':r.status==='asked'?'🙋':r.status==='opened'?'👀':'✉️'} ${e(r.asked_name||r.name||'someone')}${r.invitee?' · '+e(who(r.invitee)):''} · ${new Date(r.created_at).toLocaleDateString('en-KE')}`).join('<br>')}</div></div>`).join('')}).catch(err=>{const box=document.getElementById('sharers');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
     K('admin-pledges').then(P=>{const box=document.getElementById('pledges');if(!box)return;box.innerHTML=P.length?'':'<div class="empty">No pledges.</div>';box.innerHTML+=P.map(x=>`<div class="card"><h3>${e(x.currency)} ${fmt(x.amount)} · pledge</h3><div class="meta">From: ${e(x.from_party)}<br>${e(x.conditions)}<br>Status: <b>${e(x.status)}</b>${x.signed_at?' · signed '+new Date(x.signed_at).toLocaleDateString('en-KE'):' · not signed'}</div></div>`).join('')}).catch(()=>{});
-    const rc=document.getElementById('rc');
-    if(rc)rc.onclick=async()=>{rc.disabled=true;rc.textContent='Asking Paystack…';
-      for(const r of stuck){try{await fetch(FN+'status?id='+encodeURIComponent(r.id))}catch(x){}}
-      vBank();};
-    vToa();
-  }catch(err){ el.innerHTML='<h1>Boma Bank</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
+  }catch(err){ el.innerHTML='<h1>K3</h1><div class="err">'+e(err.message||err)+'</div>'; }
 }
 
 function bars(code){let h=0,x=0,out='';for(const ch of code){h=(h*31+ch.charCodeAt(0))>>>0;for(let k=0;k<4;k++){const w=1+((h>>(k*3))&3);if(k%2===0)out+=`<rect x="${x}" y="0" width="${w}" height="26" fill="currentColor"/>`;x+=w+1}}
