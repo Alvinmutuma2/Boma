@@ -251,8 +251,8 @@ async function vBank(){
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Never trust one side's word. Your own record of confirmed money, next to what Paystack reports. If they differ, you see it here first.</p>
     <div id="shield"><div class="empty">Checking…</div></div>
 
-    <h3 style="margin:18px 0 4px">₿ Makers' Ledger · view only</h3>
-    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Your Bitcoin address, read from the public chain. Boma can look, never move. Not counted as K3 money.</p>
+    <h3 style="margin:18px 0 4px">⛓ Makers' Ledger · view only</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Your Bitcoin and Ethereum addresses, read from the public chains. Boma can look, never move. Not counted as K3 money.</p>
     <div id="ledger"><div class="empty">Reading the chain…</div></div>
 
     <h3 style="margin:18px 0 4px">🎟 Seats · priced ahead, issued by you</h3>
@@ -302,12 +302,16 @@ async function vBank(){
       <div class="meta" style="margin-top:8px;color:${diff===0||diff===null?'var(--green)':'var(--gold)'}">${diff===null?'Paystack did not answer.':diff===0?'✓ The two books match.':'⚠ They differ by KSh '+fmt(Math.abs(diff))+'. Press Proof on recent payments to find it.'}</div>
       ${s.settlements.length?'<div class="meta" style="margin-top:8px">Last payouts to your bank: '+s.settlements.map(x=>`KSh ${fmt(x.amount)} · ${e(x.status)} · ${e(String(x.date||'').slice(0,10))}`).join('<br>')+'</div>':''}
       <div class="meta" style="margin-top:8px;color:var(--mut2)">Your shield: Paystack pays out to your own bank on a schedule, so money doesn't sit with them; Toa empties the rest any time; and your records here never depend on Paystack's.${s.live?'':' (test mode)'}</div></div>`}).catch(err=>{const box=document.getElementById('shield');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
-    A('admin_ledger').then(async L=>{const box=document.getElementById('ledger');if(!box)return;const ad=L&&L.btc;if(!ad){box.innerHTML='<div class="empty">No address linked.</div>';return}
-      let j=null;for(const u of['https://mempool.space/api/address/','https://blockstream.info/api/address/']){try{const r=await fetch(u+ad);if(r.ok){j=await r.json();break}}catch(_){}}
-      const short=ad.slice(0,8)+'…'+ad.slice(-6);
-      if(!j){box.innerHTML=`<div class="card"><div class="meta">${e(short)}<br>The chain didn't answer. Try again later.</div></div>`;return}
-      const c=j.chain_stats||{},m=j.mempool_stats||{},sat=(c.funded_txo_sum||0)-(c.spent_txo_sum||0),pend=(m.funded_txo_sum||0)-(m.spent_txo_sum||0);
-      box.innerHTML=`<div class="card"><div class="meta">${e(short)}<br>Balance: <b>${(sat/1e8).toFixed(8)} BTC</b>${pend?'<br>Waiting to confirm: '+(pend/1e8).toFixed(8)+' BTC':''}<br>Transactions: <b>${(c.tx_count||0)+(m.tx_count||0)}</b></div><div class="row2"><a class="btn" target="_blank" rel="noopener" href="https://mempool.space/address/${e(ad)}">See it on the chain</a></div></div>`}).catch(err=>{const box=document.getElementById('ledger');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
+    A('admin_ledger').then(async L=>{const box=document.getElementById('ledger');if(!box)return;L=L||{};
+      const out=[];const sh=a=>a.slice(0,8)+'…'+a.slice(-6);
+      if(L.btc){let j=null;for(const u of['https://mempool.space/api/address/','https://blockstream.info/api/address/']){try{const r=await fetch(u+L.btc);if(r.ok){j=await r.json();break}}catch(_){}}
+        if(!j)out.push(`<div class="card"><div class="meta">₿ Bitcoin · ${e(sh(L.btc))}<br>The chain didn't answer. Try again later.</div></div>`);
+        else{const c=j.chain_stats||{},m=j.mempool_stats||{},sat=(c.funded_txo_sum||0)-(c.spent_txo_sum||0),pend=(m.funded_txo_sum||0)-(m.spent_txo_sum||0);
+          out.push(`<div class="card"><div class="meta">₿ Bitcoin · ${e(sh(L.btc))}<br>Balance: <b>${(sat/1e8).toFixed(8)} BTC</b>${pend?'<br>Waiting to confirm: '+(pend/1e8).toFixed(8)+' BTC':''}<br>Transactions: <b>${(c.tx_count||0)+(m.tx_count||0)}</b></div><div class="row2"><a class="btn" target="_blank" rel="noopener" href="https://mempool.space/address/${e(L.btc)}">See it on the chain</a></div></div>`)}}
+      if(L.eth){let bal=null,n=null;for(const u of['https://ethereum-rpc.publicnode.com','https://cloudflare-eth.com']){try{const q=(m,i)=>fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:i,method:m,params:[L.eth,'latest']})}).then(r=>r.json());
+          const [b,t]=await Promise.all([q('eth_getBalance',1),q('eth_getTransactionCount',2)]);if(b&&b.result){bal=Number(BigInt(b.result))/1e18;n=t&&t.result?parseInt(t.result,16):null;break}}catch(_){}}
+        out.push(`<div class="card"><div class="meta">Ξ Ethereum · ${e(sh(L.eth))}<br>${bal===null?"The chain didn't answer. Try again later.":'Balance: <b>'+bal.toFixed(6)+' ETH</b>'+(n===null?'':'<br>Sent from it: <b>'+n+'</b>')}</div><div class="row2"><a class="btn" target="_blank" rel="noopener" href="https://etherscan.io/address/${e(L.eth)}">See it on the chain</a></div></div>`)}
+      box.innerHTML=out.join('')||'<div class="empty">No address linked.</div>'}).catch(err=>{const box=document.getElementById('ledger');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
     const vSeats=()=>K('admin-seats').then(r=>{const box=document.getElementById('seats');if(!box)return;const N={polaris_pro:'Polaris Pro · KSh 1,500 a month',earner:'Earner · KSh 3,500 a month',premium:'Premium earner · KSh 5,000 a month',chama:'Chama seat · KSh 2,000 once'};
       const P={polaris_pro:1500,earner:3500,premium:5000,chama:2000};
       box.innerHTML=Object.entries(r.counts).map(([k,c])=>`<div class="card"><h3>${N[k]}</h3><div class="meta">${fmt(c.open)} open · ${fmt(c.issued)} issued · <b style="color:var(--green)">${fmt(c.paid)} paid</b> = KSh ${fmt(c.paid*P[k])}</div>
