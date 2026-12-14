@@ -217,6 +217,8 @@ async function vListings(){
 const FN=(CFG.supabaseUrl||'')+'/functions/v1/k3pay/';
 async function K(route,body){const r=await fetch(FN+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},body||{}))});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j;}
 const FNB=(CFG.supabaseUrl||'')+'/functions/v1/btc/';
+const FNV=(CFG.supabaseUrl||'')+'/functions/v1/volt-paystack/';
+async function PV(route){const r=await fetch(FNV+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:S.secret})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j;}
 async function BT(route,body){const r=await fetch(FNB+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},body||{}))});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j;}
 const CUR=p=>p==='global'?'USD':'KSh';
 const money=(p,n)=>CUR(p)+' '+fmt(n);
@@ -240,6 +242,9 @@ async function vBank(){
     const tickets=[...T.values()].reverse();
     el.innerHTML=`<h1>Paystack</h1>
     <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">The box. Only money Paystack confirmed counts. One way in. One key out.</p>
+    <h3 style="margin:0 0 4px">🔑 Paystack check</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Is your key set, does it work, and what Paystack itself says. Read only: nothing moves from here.</p>
+    <div id="pscheck"><div class="empty">Asking Paystack…</div></div>
     <div class="grid">
       <div class="tile a"><div class="n">KSh ${fmt(kes)}</div><div class="l">confirmed in the box</div></div>
       <div class="tile c"><div class="n">${fmt(T.size)}</div><div class="l">tickets (people)</div></div>
@@ -273,6 +278,7 @@ async function vBank(){
     el.querySelectorAll('[data-proof]').forEach(b=>b.onclick=async()=>{const out=el.querySelector(`[data-pf="${b.dataset.proof}"]`);b.disabled=true;b.textContent='Asking…';
       try{const r=await K('proof',{id:b.dataset.proof});out.innerHTML=`<div style="margin:4px 0 8px;padding:8px;border-left:3px solid ${r.found&&r.status==='success'?'var(--green)':'var(--gold)'};font-size:12px">${r.found?`Paystack says: <b>${e(r.status)}</b> · ${e(r.currency)} ${fmt(r.amount)} · ${e(r.channel||'')}${r.receipt?' · receipt '+e(r.receipt):''}<br>ref ${e(r.reference)} · ${r.paid_at?new Date(r.paid_at).toLocaleString('en-KE'):'not paid'}${r.live?'':' · test mode'}`:e(r.note)}</div>`}catch(err){out.innerHTML='<div class="err">'+e(err.message)+'</div>'}
       b.disabled=false;b.textContent='Proof'});
+    vPsCheck();
     K('admin-shield').then(s=>{const box=document.getElementById('shield');if(!box)return;const diff=s.paystack_kes==null?null:Math.round((s.paystack_kes-s.ours_kes)*100)/100;
       box.innerHTML=`<div class="card"><div class="meta">Confirmed in your own records: <b>KSh ${fmt(s.ours_kes)}</b><br>Paystack says it received: <b>${s.paystack_kes==null?'—':'KSh '+fmt(s.paystack_kes)}</b><br>In your Paystack balance now: <b>${s.balance_kes==null?'—':'KSh '+fmt(s.balance_kes)}</b><br>Taken out with Toa: <b>KSh ${fmt(s.toa_out_kes)}</b></div>
       <div class="meta" style="margin-top:8px;color:${diff===0||diff===null?'var(--green)':'var(--gold)'}">${diff===null?'Paystack did not answer.':diff===0?'✓ The two books match.':'⚠ They differ by KSh '+fmt(Math.abs(diff))+'. Press Proof on recent payments to find it.'}</div>
@@ -412,6 +418,28 @@ async function vK3(){
   }catch(err){ el.innerHTML='<h1>K3</h1><div class="err">'+e(err.message||err)+'</div>'; }
 }
 
+async function vPsCheck(){
+  const box=document.getElementById('pscheck'); if(!box)return;
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const when=t=>t?new Date(t).toLocaleString('en-KE',{dateStyle:'short',timeStyle:'short'}):'—';
+  const line=(ok,t,d)=>`<div style="display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)"><b style="flex:none;width:20px;color:${ok===true?'var(--green)':ok===false?'var(--red,#ef4444)':'var(--gold)'}">${ok===true?'✓':ok===false?'✗':'•'}</b><div><div>${t}</div>${d?`<div style="color:var(--mut2);font-size:12px">${d}</div>`:''}</div></div>`;
+  let c; try{c=await PV('check')}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div><div class="row2"><button class="btn" id="psr">Check again</button></div>';document.getElementById('psr').onclick=vPsCheck;return}
+  const T=c.transfers||{};
+  box.innerHTML=`<div class="card">
+   ${line(c.key_set,c.key_set?`Key is set · ends in <b>${e(c.key_end)}</b>`:'No key is set','The secret key lives in Supabase, never in this page.')}
+   ${c.key_set?line(c.works,c.works?'Paystack accepts the key':'Paystack refused the key',c.works?'':e(c.problem)):''}
+   ${c.key_set?line(c.mode==='live'?true:null,c.mode==='live'?'<b>Live</b>: real money':c.mode==='test'?'<b>Test</b>: pretend money only':'Mode unknown',''):''}
+   ${c.works?line(null,'Balance in Paystack: '+((c.balance||[]).map(b=>`<b>${e(b.currency)} ${fmt(b.amount)}</b>`).join(' · ')||'<b>0</b>'),'Money waiting to be paid out to your bank, or taken with Toa.'):''}
+   ${c.works?line(T.readable?true:null,T.readable?'Transfers: Paystack lets Volt read them':'Transfers: not open to Volt yet',T.readable?'This shows reading works. Whether sending is switched on, the Paystack dashboard says (Transfers).':e(T.says)):''}
+   ${line(c.last_confirmed?true:null,c.last_confirmed?`Last confirmed payment: <b>KSh ${fmt(c.last_confirmed.amount)}</b> · ${e(c.last_confirmed.product)}`:'No confirmed payment yet',c.last_confirmed?when(c.last_confirmed.at):'')}
+  </div>
+  ${c.works?`<details class="card" style="margin-top:8px"><summary style="cursor:pointer">What Paystack shows · last ${(c.payments||[]).length} payments</summary>
+   ${(c.payments||[]).map(t=>`<div class="meta" style="margin-top:8px">${t.status==='success'?'✓':'✗'} <b>${e(t.currency)} ${fmt(t.amount)}</b> · ${e(t.channel||'')} · ${e(t.status)}${t.receipt?' · '+e(t.receipt):''}<br><span style="color:var(--mut2)">${when(t.at)} · ${e(t.ref)}</span></div>`).join('')||'<div class="meta">None yet.</div>'}
+   <div class="meta" style="margin-top:12px"><b>Payouts to your bank</b><br>${(c.settlements||[]).map(x=>`KSh ${fmt(x.amount)} · ${e(x.status)} · ${e(String(x.date||'').slice(0,10))}`).join('<br>')||'None yet.'}</div>
+   <div class="meta" style="margin-top:12px;color:var(--mut2)">Webhook address to have in Paystack (Settings → API keys & webhooks):<br><span style="font-family:var(--mono);word-break:break-all">${e(c.webhook_url)}</span></div></details>`:''}
+  <div class="meta" style="color:var(--mut2);margin:6px 0 0">Checked ${when(c.checked_at)} · <a href="#" id="psr" style="color:inherit">check again</a></div>`;
+  document.getElementById('psr').onclick=ev=>{ev.preventDefault();box.innerHTML='<div class="empty">Asking Paystack…</div>';vPsCheck()};
+}
 async function vDeals(){
   const box=document.getElementById('deals'); if(!box)return;
   const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
