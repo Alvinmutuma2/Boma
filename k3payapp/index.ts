@@ -47,11 +47,14 @@ Deno.serve(async (req) => {
     if (route === "check" && req.method === "GET") {
       const code = String(url.searchParams.get("code") ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
       if (code.length < 6 || code.length > 40) return json(req, 400, { error: "Type the M-Pesa code from the message, like UL4XK7P2QA." });
-      const { data } = await db.from("k3_payments").select("amount,status,product,phone,receipt,code,done_at,created_at")
+      const { data } = await db.from("k3_payments").select("id,amount,status,product,phone,receipt,code,done_at,created_at")
         .or(`receipt.eq.${code},code.eq.${code}`).not("id", "like", "wire_%").limit(1);
       const t = data?.[0];
       if (!t) return json(req, 200, { found: false });
-      return json(req, 200, { found: true, paid: t.status === "paid", amount: Number(t.amount), what: NAMES[t.product] ?? "K3", from: mask(t.phone), at: t.done_at || t.created_at });
+      // its link in K3's proof chain: a public fingerprint anyone can recheck
+      const { data: link } = await db.from("k3_chain").select("seq,hash").eq("kind", "payment").in("ref", [t.receipt, t.id].filter(Boolean)).limit(1);
+      return json(req, 200, { found: true, paid: t.status === "paid", amount: Number(t.amount), what: NAMES[t.product] ?? "K3", from: mask(t.phone), at: t.done_at || t.created_at,
+        link: link?.[0] ? { n: link[0].seq, hash: link[0].hash } : null });
     }
     return json(req, 404, { error: "not found" });
   } catch (e) {
