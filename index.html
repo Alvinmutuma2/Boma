@@ -294,6 +294,10 @@ async function vBank(){
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Earners who started Premium on pay-later. You write them in by hand, and each repayment too. Records can't be edited or deleted. Owed money is not in the box until it's repaid.</p>
     <div id="loans"><div class="empty">Loading…</div></div>
 
+    <h3 style="margin:22px 0 4px">🍵 What I fund · three cups</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">First cup, a stranger. Second, a friend. Third, family. Each project moves up one cup only after you mark its result delivered. Every step stays on the record, and every amount carries its M-Pesa code.</p>
+    <div id="funds"><div class="empty">Loading…</div></div>
+
     ${failed.length?`<details style="margin-top:16px"><summary style="color:var(--mut);font-size:13px;cursor:pointer">Not paid · ${failed.length}</summary>
     ${failed.map(r=>`<div class="card" style="margin-top:8px"><div class="meta">✗ ${e(who(r.phone))} · ${e(r.reason||'Not completed')}<br><span style="color:var(--mut2)">${new Date(r.created_at).toLocaleString('en-KE')}</span></div></div>`).join('')}</details>`:''}`;
 
@@ -301,6 +305,7 @@ async function vBank(){
       try{const r=await K('proof',{id:b.dataset.proof});out.innerHTML=`<div style="margin:4px 0 8px;padding:8px;border-left:3px solid ${r.found&&r.status==='success'?'var(--green)':'var(--gold)'};font-size:12px">${r.found?`Paystack says: <b>${e(r.status)}</b> · ${e(r.currency)} ${fmt(r.amount)} · ${e(r.channel||'')}${r.receipt?' · receipt '+e(r.receipt):''}<br>ref ${e(r.reference)} · ${r.paid_at?new Date(r.paid_at).toLocaleString('en-KE'):'not paid'}${r.live?'':' · test mode'}`:e(r.note)}</div>`}catch(err){out.innerHTML='<div class="err">'+e(err.message)+'</div>'}
       b.disabled=false;b.textContent='Proof'});
     vLoans();
+    vFunds();
     K('admin-shield').then(s=>{const box=document.getElementById('shield');if(!box)return;const diff=s.paystack_kes==null?null:Math.round((s.paystack_kes-s.ours_kes)*100)/100;
       box.innerHTML=`<div class="card"><div class="meta">Confirmed in your own records: <b>KSh ${fmt(s.ours_kes)}</b><br>Paystack says it received: <b>${s.paystack_kes==null?'—':'KSh '+fmt(s.paystack_kes)}</b><br>In your Paystack balance now: <b>${s.balance_kes==null?'—':'KSh '+fmt(s.balance_kes)}</b><br>Taken out with Toa: <b>KSh ${fmt(s.toa_out_kes)}</b></div>
       <div class="meta" style="margin-top:8px;color:${diff===0||diff===null?'var(--green)':'var(--gold)'}">${diff===null?'Paystack did not answer.':diff===0?'✓ The two books match.':'⚠ They differ by KSh '+fmt(Math.abs(diff))+'. Press Proof on recent payments to find it.'}</div>
@@ -342,6 +347,34 @@ async function vBank(){
       vBank();};
     vToa();
   }catch(err){ el.innerHTML='<h1>Boma Bank</h1><div class="err">'+e(err.message||err)+(String(err.message||'').includes('k3_payments')?'<br>Run k3pay-table.sql, then boma_bank.sql.':'')+'</div>'; }
+}
+
+function bars(code){let h=0,x=0,out='';for(const ch of code){h=(h*31+ch.charCodeAt(0))>>>0;for(let k=0;k<4;k++){const w=1+((h>>(k*3))&3);if(k%2===0)out+=`<rect x="${x}" y="0" width="${w}" height="26" fill="currentColor"/>`;x+=w+1}}
+ return `<svg viewBox="0 0 ${x} 26" height="26" style="width:${Math.min(x*1.4,220)}px;display:block;margin:6px 0 2px" aria-label="Code ${code}">${out}</svg>`}
+async function vFunds(){
+  const box=document.getElementById('funds'); if(!box)return;
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px';
+  let F; try{F=await A('admin_funds')||[]}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>';return}
+  const cupN=['','☕ First cup · a stranger','☕☕ Second cup · a friend','☕☕☕ Third cup · family'];
+  const total=F.reduce((a,f)=>a+Number(f.given),0);
+  box.innerHTML=`<div class="grid"><div class="tile"><div class="n">${F.length}</div><div class="l">projects funded</div></div><div class="tile"><div class="n" style="color:var(--mut2)">KSh ${fmt(total)}</div><div class="l">given · typed by hand</div></div></div>
+  ${F.map(f=>`<div class="card"><h3>${e(f.name)} · <span style="color:var(--gold)">${cupN[f.cup]}</span></h3>${bars(f.code)}<div class="meta">${e(f.code)} · ${e(f.what)}${f.phone?' · '+e(f.phone):''}<br><b>Promised:</b> ${e(f.result)}
+   ${(f.events||[]).map(v=>`<br>${v.kind==='given'?'→ KSh '+fmt(v.amount)+' given · cup '+v.cup+' · '+e(v.ref):v.kind==='delivered'?'<span style="color:var(--green)">✓ Delivered</span> · cup '+v.cup:'<span style="color:#f87171">✗ Missed</span> · cup '+v.cup}${v.note?' · '+e(v.note):''} · ${new Date(v.at).toLocaleDateString('en-KE')}`).join('')}</div>
+   ${f.status==='open'?`<input data-fn="${f.id}" style="${inp}" placeholder="Note (optional)"><div class="row2"><button class="btn ok" data-fd="${f.id}">✓ Result delivered</button><button class="btn" data-fm="${f.id}">✗ Missed</button></div>`
+    :`<details style="margin-top:6px"><summary style="cursor:pointer"><b>${f.status==='delivered'?(f.cup<3?'Pour the next cup ('+cupN[f.cup+1].split(' · ')[1]+')':'Pour again (family)'):'Try again at this cup'}</b></summary>
+     <input data-ga="${f.id}" type="number" inputmode="numeric" style="${inp}" placeholder="Amount, KSh"><input data-gr="${f.id}" style="${inp}" placeholder="M-Pesa code of what you sent" autocapitalize="characters"><input data-gp="${f.id}" style="${inp}" placeholder="The result they promise this time"><button class="btn ok" data-gg="${f.id}">Give</button></details>`}</div>`).join('')}
+  <details class="card"><summary style="cursor:pointer"><b>+ Fund someone new (first cup)</b></summary>
+   <input id="fn1" style="${inp}" placeholder="Who (name)"><input id="fp1" inputmode="tel" style="${inp}" placeholder="Their M-Pesa number (optional)">
+   <input id="fw1" style="${inp}" placeholder="What the money is for"><input id="fr1" style="${inp}" placeholder="The result they promise">
+   <input id="fa1" type="number" inputmode="numeric" style="${inp}" placeholder="Amount, KSh"><input id="fc1" style="${inp}" placeholder="M-Pesa code of what you sent" autocapitalize="characters">
+   <div id="fmsg"></div><div class="row2"><button class="btn ok" id="fadd">Pour the first cup</button></div></details>`;
+  const go=async(b,fn,args)=>{b.disabled=true;try{await A(fn,args);vFunds()}catch(err){b.disabled=false;alert(err.message)}};
+  box.querySelectorAll('[data-fd]').forEach(b=>b.onclick=()=>go(b,'admin_fund_result',{p_id:+b.dataset.fd,p_delivered:true,p_note:box.querySelector(`[data-fn="${b.dataset.fd}"]`).value}));
+  box.querySelectorAll('[data-fm]').forEach(b=>b.onclick=()=>go(b,'admin_fund_result',{p_id:+b.dataset.fm,p_delivered:false,p_note:box.querySelector(`[data-fn="${b.dataset.fm}"]`).value}));
+  box.querySelectorAll('[data-gg]').forEach(b=>b.onclick=()=>{const id=b.dataset.gg,q=k=>box.querySelector(`[data-${k}="${id}"]`).value;go(b,'admin_fund_give',{p_id:+id,p_amount:+q('ga'),p_ref:q('gr'),p_result:q('gp')})});
+  document.getElementById('fadd').onclick=async()=>{const g=i=>document.getElementById(i).value.trim(),m=document.getElementById('fmsg');
+    try{const c=await A('admin_fund_add',{p_name:g('fn1'),p_phone:g('fp1'),p_what:g('fw1'),p_result:g('fr1'),p_amount:+g('fa1'),p_ref:g('fc1')});vFunds()}catch(err){m.innerHTML='<div class="err">'+e(err.message)+'</div>'}};
 }
 
 async function vLoans(){
