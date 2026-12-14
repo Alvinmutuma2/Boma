@@ -255,6 +255,10 @@ async function vBank(){
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Your Bitcoin and Ethereum addresses, read from the public chains. Boma can look, never move. Not counted as K3 money.</p>
     <div id="ledger"><div class="empty">Reading the chain…</div></div>
 
+    <h3 style="margin:18px 0 4px">🧪 Scenario · Nexus (NEX)</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">A practice run. Not money, not on a live chain, never added to K3's books. Capped at US$110M.</p>
+    <div id="scen"><div class="empty">Loading…</div></div>
+
     <h3 style="margin:18px 0 4px">🎟 Seats · priced ahead, issued by you</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Seats are not money. A seat counts only when Paystack confirms its payment.</p>
     <div id="seats"><div class="empty">Loading…</div></div>
@@ -312,6 +316,10 @@ async function vBank(){
           const [b,t]=await Promise.all([q('eth_getBalance',1),q('eth_getTransactionCount',2)]);if(b&&b.result){bal=Number(BigInt(b.result))/1e18;n=t&&t.result?parseInt(t.result,16):null;break}}catch(_){}}
         out.push(`<div class="card"><div class="meta">Ξ Ethereum · ${e(sh(L.eth))}<br>${bal===null?"The chain didn't answer. Try again later.":'Balance: <b>'+bal.toFixed(6)+' ETH</b>'+(n===null?'':'<br>Sent from it: <b>'+n+'</b>')}</div><div class="row2"><a class="btn" target="_blank" rel="noopener" href="https://etherscan.io/address/${e(L.eth)}">See it on the chain</a></div></div>`)}
       box.innerHTML=out.join('')||'<div class="empty">No address linked.</div>'}).catch(err=>{const box=document.getElementById('ledger');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
+    A('admin_scenario').then(r=>{const box=document.getElementById('scen');if(!box||!r)return;
+      box.innerHTML=(r.coins||[]).map(c=>{const mine=(r.buys||[]).filter(b=>b.coin===c.symbol).reduce((a,b)=>a+Number(b.units),0);
+        return `<div class="card"><div class="meta"><b>${e(c.name)} (${e(c.symbol)})</b><br>Price: <b>KSh ${fmt(c.price_kes)}</b> per coin<br>Supply: <b>${fmt(c.supply)}</b><br>You hold: <b>${fmt(mine)}</b> = KSh ${fmt(mine*c.price_kes)}</div></div>`}).join('')
+        +`<div class="card"><div class="meta">Scenario total: <b>US$${fmt(r.total_usd)}</b> of US$${fmt(r.cap_usd)} cap<br><span style="color:var(--mut2)">Becomes real only with a CMA licence, real money in a trading pool, and buyers who aren't you.</span></div></div>`}).catch(err=>{const box=document.getElementById('scen');if(box)box.innerHTML='<div class="err">'+e(err.message)+'</div>'});
     const vSeats=()=>K('admin-seats').then(r=>{const box=document.getElementById('seats');if(!box)return;const N={polaris_pro:'Polaris Pro · KSh 1,500 a month',earner:'Earner · KSh 3,500 a month',premium:'Premium earner · KSh 5,000 a month',chama:'Chama seat · KSh 2,000 once'};
       const P={polaris_pro:1500,earner:3500,premium:5000,chama:2000};
       box.innerHTML=Object.entries(r.counts).map(([k,c])=>`<div class="card"><h3>${N[k]}</h3><div class="meta">${fmt(c.open)} open · ${fmt(c.issued)} issued · <b style="color:var(--green)">${fmt(c.paid)} paid</b> = KSh ${fmt(c.paid*P[k])}</div>
