@@ -1,5 +1,5 @@
 // K3 Pay on Paystack: Supabase Edge Function "k3pay".
-// Routes: POST /stk (M-Pesa prompt via Paystack)  POST /card (K3 Global, USD card checkout)
+// Routes: POST /stk (M-Pesa prompt via Paystack)  POST /card {email, product} (any product, by card, from anywhere: KES, or USD for K3 Global)
 //         GET /status?id=  POST /paystack-webhook  GET /health
 //         POST /login  GET /inbox  POST /join  POST /send   (K3 Messages)
 //         GET /brands (public, verified only)  GET /seats  POST /brand (K3 Global members)
@@ -225,25 +225,32 @@ Deno.serve(async (req) => {
       return json(req, 200, { id: ref, message: j.data.display_text });
     }
 
-    // 1b. K3 Global: outside Kenya, pay by card in USD on Paystack's checkout page
+    // 1b. Global: anyone, anywhere, pays any K3 product by card on Paystack's checkout page.
+    //     KES products are charged in KES (any Visa/Mastercard works); K3 Global in USD.
     if (req.method === "POST" && route === "card") {
       if (!KEY()) return json(req, 503, { error: "K3 Pay is not switched on yet." });
       const b = await req.json().catch(() => ({}));
       const email = ident(b.email);
       if (!email || !email.includes("@")) return json(req, 400, { error: "Enter a valid email address" });
-      const prod = PRODUCTS.global; // price set here, never by the page
+      const want = String(b.product ?? "global");
+      const product = PRODUCTS[want] ? want : "global";
+      const prod = PRODUCTS[product]; // price set here, never by the page
+      if (product === "join") {
+        const { data: m } = await db.from("k3_users").select("phone").eq("phone", email).maybeSingle();
+        if (m) return json(req, 409, { already: true, error: "You're already in K3. Sign in with your email and your K3 key." });
+      }
       const j = await ps("/transaction/initialize", { method: "POST", body: JSON.stringify({
         email, amount: prod.amount * 100, currency: prod.currency, channels: ["card"],
-        callback_url: "https://k3nya.com/join/", metadata: { product: "global" },
+        callback_url: "https://k3nya.com/join/", metadata: { product, invite: String(b.invite ?? "").slice(0, 40) || null },
       }) });
       console.log("paystack init", JSON.stringify(j));
       const ref = j?.data?.reference, url = j?.data?.authorization_url;
       if (!j.status || !ref || !url) {
         const m = String(j.message || "");
-        return json(req, 502, { error: /currency/i.test(m) ? "Dollar payments aren't switched on for K3 yet. Try again soon." : m || "Card checkout is unavailable. Try again." });
+        return json(req, 502, { error: /currency/i.test(m) ? prod.currency + " card payments aren't switched on for K3 yet. Try again soon." : m || "Card checkout is unavailable. Try again." });
       }
-      await db.from("k3_payments").insert({ id: ref, phone: email, amount: prod.amount, product: "global" });
-      return json(req, 200, { id: ref, url });
+      await db.from("k3_payments").insert({ id: ref, phone: email, amount: prod.amount, product, invite: String(b.invite ?? "").slice(0, 40) || null });
+      return json(req, 200, { id: ref, url, currency: prod.currency, amount: prod.amount });
     }
 
     // 2. Paystack tells us something happened (signed with your secret key)
