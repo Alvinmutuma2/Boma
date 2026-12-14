@@ -388,6 +388,10 @@ async function vK3(){
     <h3 style="margin:22px 0 4px">🧩 Apps selling with K3 Pay</h3>
     <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">Buttons members put in their apps (k3nya.com/pay/sell). What each sold, K3's 2%, and what you owe each owner.</p>
     <div id="appsales"><div class="empty">Loading…</div></div>
+
+    <h3 style="margin:22px 0 4px">🛠 Inside K3 · builders</h3>
+    <p style="color:var(--mut2);font-size:12px;margin:0 0 10px;line-height:1.5">People building native k3nya.com (type / in K3 chat). 100 seats, one LC key each. Approve handed-in jobs to award builder coins, which are a record, not money.</p>
+    <div id="builders"><div class="empty">Loading…</div></div>
 `;
     el.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
     vLoans();
@@ -395,6 +399,7 @@ async function vK3(){
     vDeals();
     vPayApp();
     vAppSales();
+    vBuilders();
     A('admin_ledger').then(async L=>{const box=document.getElementById('ledger');if(!box)return;L=L||{};
       const out=[];const sh=a=>a.slice(0,8)+'…'+a.slice(-6);
       if(L.btc){let j=null;for(const u of['https://mempool.space/api/address/','https://blockstream.info/api/address/']){try{const r=await fetch(u+L.btc);if(r.ok){j=await r.json();break}}catch(_){}}
@@ -469,6 +474,23 @@ async function vAppSales(){
   const sold=L.reduce((a,x)=>a+Number(x.sold),0),fee=L.reduce((a,x)=>a+Number(x.fee),0);
   box.innerHTML=`<div class="grid"><div class="tile a"><div class="n">KSh ${fmt(sold-fee)}</div><div class="l">owed to app owners</div></div><div class="tile"><div class="n">KSh ${fmt(fee)}</div><div class="l">K3's 2%</div></div></div>`+
    L.map(x=>`<div class="card"><h3>${e(x.app)} · ${e(x.name)}</h3><div class="meta">KSh ${fmt(x.price)} · ${fmt(x.sales)} sale(s) · KSh ${fmt(x.sold)} in · owner ${e(x.owner)}${x.active?'':' · switched off'}</div></div>`).join('');
+}
+async function vBuilders(){
+  const box=document.getElementById('builders'); if(!box)return;
+  const e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px';
+  let d; try{d=await A('admin_builders')||{}}catch(err){box.innerHTML='<div class="err">'+e(err.message)+'</div>';return}
+  const seats=d.seats||[],reqs=d.requests||[],jobs=d.jobs||[],sub=jobs.filter(j=>j.status==='submitted');
+  box.innerHTML=`<div class="grid"><div class="tile a"><div class="n">${seats.length} / 100</div><div class="l">LC keys issued</div></div><div class="tile"><div class="n">${seats.filter(x=>x.status==='claimed').length}</div><div class="l">seats claimed</div></div></div>
+  <div class="card"><h3>🔑 Your ZK key</h3><div class="meta">Your own K3 sign-in key, starting with ZK. No one else's can. Making a new one replaces your current key, and it's shown once.</div><div id="zkout"></div><button class="btn" id="zkgo">Make my ZK key</button></div>
+  ${sub.length?sub.map(j=>`<div class="card"><h3>✅ Handed in: ${e(j.title)}</h3><div class="meta">${e(j.taken_by)} · ${fmt(j.coins)} coins · <a href="${e(j.link)}" target="_blank" rel="noopener" style="color:inherit">open the work</a></div><div style="display:flex;gap:8px"><button class="btn ok" data-jok="${e(j.id)}">Approve · award coins</button><button class="btn" data-jno="${e(j.id)}">Send back</button></div></div>`).join(''):''}
+  <div class="card"><h3>Asking to build · ${reqs.length}</h3>${reqs.length?reqs.map(r=>`<div class="meta" style="padding:6px 0;border-bottom:1px solid var(--line)">${e(r.phone)} · ${e(String(r.role).replace('_',' '))}${r.role_note?' ('+e(r.role_note)+')':''}<br>${e(r.skills)}</div>`).join(''):'<div class="meta">No requests waiting.</div>'}
+   <input id="lcnote" style="${inp}" placeholder="Who this LC key is for (name or number)"><button class="btn ok" id="lcgo" ${seats.length>=100?'disabled':''}>Issue an LC key</button><div id="lcout"></div></div>
+  <div class="card"><h3>Seats</h3>${seats.length?seats.map(x=>`<div class="meta">#${String(x.spot).padStart(3,'0')} · ${x.status==='claimed'?e(x.phone)+' · '+e(String(x.role||'').replace('_',' '))+' · '+fmt(x.coins)+' coins':'issued, not claimed'+(x.note?' · '+e(x.note):'')}</div>`).join(''):'<div class="meta">None yet.</div>'}</div>
+  <div class="card"><h3>Jobs</h3>${jobs.map(j=>`<div class="meta">${e(j.title)} · ${fmt(j.coins)} coins · <b>${e(j.status)}</b></div>`).join('')}</div>`;
+  document.getElementById('zkgo').onclick=async()=>{if(!confirm('Make a new ZK key? Your current K3 key will stop working.'))return;try{const k=await A('admin_zk_key');document.getElementById('zkout').innerHTML=`<div style="font:700 22px ui-monospace,monospace;margin:8px 0;letter-spacing:1px">${e(k)}</div><div class="meta">Write it down now. Sign in to K3 with your number and this key (small letters work too).</div>`}catch(err){alert(err.message)}};
+  document.getElementById('lcgo').onclick=async()=>{try{const k=await A('admin_issue_lc',{p_note:document.getElementById('lcnote').value});document.getElementById('lcout').innerHTML=`<div style="font:700 20px ui-monospace,monospace;margin:8px 0">${e(k)}</div><div class="meta">Send this to the builder. They enter it under / → Enter my LC key.</div>`;setTimeout(vBuilders,15000)}catch(err){alert(err.message)}};
+  box.querySelectorAll('[data-jok],[data-jno]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await A('admin_job_done',{p_job:b.dataset.jok||b.dataset.jno,p_ok:!!b.dataset.jok});vBuilders()}catch(err){b.disabled=false;alert(err.message)}});
 }
 async function vDeals(){
   const box=document.getElementById('deals'); if(!box)return;
