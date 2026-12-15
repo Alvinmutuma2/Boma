@@ -18,6 +18,10 @@ const TASKS: Record<string, string> = {
   shorten: "Rewrite this as a short version that keeps every fact, ask and date.",
   notes: "Turn these rough notes into a clear message ready to send.",
   followup: "Write a polite follow-up to this, asking for what is still outstanding.",
+  newcust: "Write a first message to a new customer, from what is below: who they are and what is offered. Short, warm, one clear ask. No pressure, no promises that are not in the input.",
+  quote: "Write a clear quote or pitch from these details: what is done, for how much, by when. Only prices and dates given below; anything missing becomes [fill in].",
+  winback: "Write a short, friendly message to a customer who stopped coming back, inviting them back. No guilt, no discounts unless the input gives one.",
+  checkin: "Write a short check-in to a regular customer: thank them, ask how things are, and offer the next booking if the input mentions one.",
   other: "Do what the person asks with this text.",
 };
 const SYS_MECH = `You are K3's mechanizer on k3nya.com. People spend hours on work they half-pretend to do: long emails, replies, follow-ups. You do it for them.

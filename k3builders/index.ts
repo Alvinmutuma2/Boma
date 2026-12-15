@@ -8,6 +8,7 @@ const ALLOW = [...env("ALLOW_ORIGIN", "").split(","), "https://k3nya.com"].map((
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
 const OWNER = "254759610468";
 const ROLES = ["volunteer", "part_time", "full_time", "other"];
+const WAYS = ["hunt", "farm", "both", "other"];
 
 const cors = (req: Request): Record<string, string> => {
   const o = req.headers.get("origin") ?? "";
@@ -21,7 +22,7 @@ async function who(req: Request) {
   return data?.phone ?? null;
 }
 const note = (phone: string, body: string) => db.from("k3_messages").insert({ phone, from_k3: true, body });
-const jobView = (j: Record<string, any>, me: string | null) => ({ id: j.id, title: j.title, what: j.what, area: j.area, fits: j.fits, coins: j.coins, status: j.status, mine: !!me && j.taken_by === me, link: j.taken_by === me ? j.link : null });
+const jobView = (j: Record<string, any>, me: string | null) => ({ id: j.id, title: j.title, what: j.what, area: j.area, fits: j.fits, coins: j.coins, way: j.way ?? "farm", status: j.status, mine: !!me && j.taken_by === me, link: j.taken_by === me ? j.link : null });
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
@@ -35,7 +36,7 @@ Deno.serve(async (req) => {
     if (!me) return json(req, 401, { error: "Sign in to K3 first." });
     if (route === "me" && req.method === "GET") {
       const [{ data: r }, { data: s }, { data: a }] = await Promise.all([
-        db.from("k3_builder_requests").select("role,role_note,skills,at").eq("phone", me).maybeSingle(),
+        db.from("k3_builder_requests").select("role,role_note,way,way_note,skills,at").eq("phone", me).maybeSingle(),
         db.from("k3_builders").select("spot,status,claimed_at").eq("phone", me).maybeSingle(),
         db.from("k3_coin_awards").select("coins").eq("phone", me)]);
       return json(req, 200, { owner: me === OWNER, request: r, seat: s ? { spot: s.spot, status: s.status } : null, coins: (a ?? []).reduce((x, y) => x + y.coins, 0) });
@@ -43,11 +44,12 @@ Deno.serve(async (req) => {
     if (route === "apply" && req.method === "POST") {
       const b = await req.json().catch(() => ({}));
       const role = String(b.role ?? ""), skills = String(b.skills ?? "").trim().slice(0, 300), rn = String(b.role_note ?? "").trim().slice(0, 80);
+      const way = WAYS.includes(String(b.way)) ? String(b.way) : null, wn = String(b.way_note ?? "").trim().slice(0, 80);
       if (!ROLES.includes(role)) return json(req, 400, { error: "Pick how you'll build: volunteer, part time, full time or other." });
       if (skills.length < 3) return json(req, 400, { error: "Say what you can build or do." });
       if (b.ip_ok !== true) return json(req, 400, { error: "Accept the rule first: what's built inside k3nya.com is native K3." });
-      await db.from("k3_builder_requests").upsert({ phone: me, role, role_note: role === "other" ? rn || null : null, skills, ip_ok: true, at: new Date().toISOString() });
-      await note(OWNER, `🛠 New builder request: ${me} · ${role.replace("_", " ")}${rn ? " (" + rn + ")" : ""} · ${skills}`);
+      await db.from("k3_builder_requests").upsert({ phone: me, role, role_note: role === "other" ? rn || null : null, way, way_note: way === "other" ? wn || null : null, skills, ip_ok: true, at: new Date().toISOString() });
+      await note(OWNER, `🛠 New builder request: ${me} · ${role.replace("_", " ")}${rn ? " (" + rn + ")" : ""}${way ? " · " + ({ hunt: "🏹 hunter", farm: "🌱 farmer", both: "🏹🌱 both", other: "other: " + wn } as Record<string, string>)[way] : ""} · ${skills}`);
       return json(req, 200, { ok: true });
     }
     if (route === "claim" && req.method === "POST") {
