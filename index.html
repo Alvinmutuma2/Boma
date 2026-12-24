@@ -70,7 +70,7 @@ let S=load();
 if(S.secret)S.secret=String(S.secret).trim().toLowerCase(); // the passphrase is stored in lowercase; phones capitalise the first letter
 function load(){try{return JSON.parse(sessionStorage.getItem('boma'))||{}}catch(e){return{}}}
 function save(){try{sessionStorage.setItem('boma',JSON.stringify(S))}catch(e){}}
-const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Paystack'],['btc','Bitcoin'],['k3','K3'],['global','K3 Global']];
+const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Paystack'],['btc','Bitcoin'],['k3','K3'],['rent','RentPay'],['global','K3 Global']];
 const fmt=n=>Number(n||0).toLocaleString('en-KE');
 
 async function A(fn,extra){ const {data,error}=await sb.rpc(fn,Object.assign({secret:S.secret},extra||{})); if(error)throw error; return data; }
@@ -95,16 +95,16 @@ function render(){
   document.getElementById('foot').textContent=authed?'Volt · one passphrase unlocks this. Keep it private; share only with trusted ops.':'';
   if(!authed){ renderLogin(); return; }
   const t=S.tab||'overview';
-  document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}</button>`).join('');
+  document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}${k==='rent'&&S.rentN?'<span class="b">'+S.rentN+'</span>':''}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
-  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,btc:vBtc,k3:vK3,global:vGlobal}[t]||vOverview)();
+  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,btc:vBtc,k3:vK3,rent:vRent,global:vGlobal}[t]||vOverview)();
 }
 
 function renderLogin(){
   document.getElementById('scr').innerHTML=`
   <div class="login">
     <div class="mark">VOLT</div>
-    <p>Ops console for Polaris + Viwanda.<br>Enter your admin passphrase.</p>
+    <p>Runs Polaris, Viwanda, RentPay and K3.<br>Enter your admin passphrase.</p>
     <input class="pw" id="pw" type="password" placeholder="passphrase" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button class="btn" id="go">Enter</button>
     <div id="loginerr"></div>
@@ -652,6 +652,37 @@ async function vGlobal(){
   }catch(err){ el.innerHTML='<h1>K3 Global</h1><div class="err">'+e(err.message||err)+'</div>'; }
 }
 
+// RentPay: an owner pays the plan, or you let them in here.
+let rentErr='',rentOk='';
+async function vRent(){
+  const el=document.getElementById('scr'),e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),who=p=>'0'+String(p||'').slice(3),day=x=>new Date(x).toLocaleDateString('en-KE',{day:'numeric',month:'short',year:'numeric'});
+  const call=(p,b)=>fetch(CFG.supabaseUrl+'/functions/v1/rentpass'+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},b||{}))}).then(r=>r.json()).catch(()=>({error:'No connection. Try again.'}));
+  if(!el.querySelector('#rentin'))el.innerHTML='<h1>RentPay</h1><div class="empty">Loading…</div>';
+  const d=await call('/admin-list'); if((S.tab||'')!=='rent')return; if(d.error){el.innerHTML='<h1>RentPay</h1><div class="err">'+e(d.error)+'</div><button class="btn" id="rtry">Try again</button>';document.getElementById('rtry').onclick=vRent;return}
+  const W=d.passes.filter(p=>p.status==='wait'),O=d.passes.filter(p=>p.status==='ok'),X=d.passes.filter(p=>p.status==='no'||p.status==='ended'); S.rentN=W.length; save();
+  const tb=document.querySelector('[data-tab="rent"]'); if(tb)tb.innerHTML='RentPay'+(W.length?'<span class="b">'+W.length+'</span>':'');
+  const inp='width:100%;padding:12px;margin:4px 0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px',sel=id=>`<label class="meta" for="${id}">For how long</label><select id="${id}" data-days style="${inp}"><option value="30">30 days</option><option value="90">3 months</option><option value="365">1 year</option><option value="">Until I end it</option><option value="x">Other</option></select><input id="${id}-o" inputmode="numeric" placeholder="How many days" style="${inp};display:none">`;
+  el.innerHTML=`<h1>RentPay</h1><div id="rentin"></div>
+  <p style="color:var(--mut);font-size:13px;margin:-6px 0 14px;line-height:1.5">An owner gets in two ways: they pay KSh 35,000 for 30 days, or you let them in here. A pass includes the tax sums. K3's 1% still comes in.</p>
+  ${rentErr?`<div class="err">${e(rentErr)}</div>`:''}${rentOk?`<div class="card"><div class="meta" style="color:var(--green)">${e(rentOk)}</div></div>`:''}
+  <h3 style="margin:18px 0 8px">Waiting for your answer · ${W.length}</h3>
+  ${W.map((p,i)=>`<div class="card"><h3>${e(p.name)}</h3><div class="meta">📞 ${who(p.phone)}<br>${e(p.place)} · ${fmt(p.rooms)} rooms${p.why?'<br>“'+e(p.why)+'”':''}<br>Asked ${day(p.asked_at)}</div>${sel('w'+i)}<div class="row2"><button class="btn ok" data-ro="ok" data-p="${e(p.phone)}" data-s="w${i}">Let them in</button><button class="btn no" data-ro="no" data-p="${e(p.phone)}">Not now</button></div></div>`).join('')||'<div class="empty">Nobody is waiting.</div>'}
+  <h3 style="margin:18px 0 8px">Let someone in yourself</h3>
+  <div class="card"><label class="meta" for="rp">Their number</label><input id="rp" inputmode="tel" placeholder="0712345678" style="${inp}"><label class="meta" for="rn">Their name</label><input id="rn" maxlength="80" style="${inp}">${sel('ns')}<button class="btn ok" data-ro="new">Let them in</button><div class="meta" style="margin-top:8px">They sign in with that number at k3nya.com/rent/owner. They need a K3 key first.</div></div>
+  <h3 style="margin:18px 0 8px">Let in by you · ${O.length}</h3>
+  ${O.map(p=>`<div class="card"><h3>${e(p.name)}</h3><div class="meta">📞 ${who(p.phone)}${p.place?'<br>'+e(p.place):''}<br>${p.until?'Until '+day(p.until):'No end date'}</div><button class="btn no" data-ro="stop" data-p="${e(p.phone)}" data-n="${e(p.name)}">End it</button></div>`).join('')||'<div class="empty">Nobody yet.</div>'}
+  <h3 style="margin:18px 0 8px">Paid the plan · ${d.paid.length}</h3>
+  ${d.paid.map(p=>`<div class="card"><div class="meta">📞 ${who(p.phone)} · KES ${fmt(p.amount)} · ${day(p.done_at)}</div></div>`).join('')||'<div class="empty">Nobody yet.</div>'}
+  ${X.length?`<h3 style="margin:18px 0 8px">Closed · ${X.length}</h3>${X.map(p=>`<div class="card"><div class="meta">${e(p.name)} · ${who(p.phone)} · ${p.status==='no'?'you said not now':'ended'}</div></div>`).join('')}`:''}
+  <a class="btn" style="display:block;text-align:center;text-decoration:none;margin-top:18px" href="/desk/">Check owners before tenants can pay · Desk</a>`;
+  rentErr=rentOk='';
+  el.querySelectorAll('[data-days]').forEach(s=>s.onchange=()=>{document.getElementById(s.id+'-o').style.display=s.value==='x'?'':'none'});
+  const days=id=>{const s=document.getElementById(id);return s.value==='x'?(document.getElementById(id+'-o').value.trim()||'0'):s.value===''?null:Number(s.value)};
+  el.querySelectorAll('[data-ro]').forEach(b=>b.onclick=async()=>{const t=b.dataset,x=t.ro==='new'?{do:'ok',phone:document.getElementById('rp').value,name:document.getElementById('rn').value,days:days('ns')}:{do:t.ro,phone:t.p,...(t.ro==='ok'?{days:days(t.s)}:{})};
+    if(t.ro==='stop'&&!confirm('End the pass for '+t.n+'? Their tenants can still pay.'))return; b.disabled=true;const r=await call('/admin-set',x);b.disabled=false;
+    if(r.error)rentErr=r.error;else rentOk=x.do==='ok'?'They are in. K3 told them.':x.do==='no'?'K3 told them not now.':'Pass ended. K3 told them.';
+    if(r.error&&t.ro==='new'){alert(r.error);rentErr='';return} await vRent();window.scrollTo(0,0)});
+}
 async function vInbox(){
   const el=document.getElementById('scr'); el.innerHTML='<h1>Inbox</h1><div class="empty">Loading…</div>';
   try{
