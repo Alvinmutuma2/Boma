@@ -70,7 +70,7 @@ let S=load();
 if(S.secret)S.secret=String(S.secret).trim().toLowerCase(); // the passphrase is stored in lowercase; phones capitalise the first letter
 function load(){try{return JSON.parse(sessionStorage.getItem('boma'))||{}}catch(e){return{}}}
 function save(){try{sessionStorage.setItem('boma',JSON.stringify(S))}catch(e){}}
-const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Paystack'],['btc','Bitcoin'],['k3','K3'],['rent','RentPay'],['global','K3 Global']];
+const TABS=[['overview','Overview'],['pending','Pending'],['pro','Pro'],['trackers','Trackers'],['listings','Listings'],['inbox','Inbox'],['bank','Paystack'],['btc','Bitcoin'],['k3','K3'],['rent','RentPay'],['hc','HC'],['global','K3 Global']];
 const fmt=n=>Number(n||0).toLocaleString('en-KE');
 
 async function A(fn,extra){ const {data,error}=await sb.rpc(fn,Object.assign({secret:S.secret},extra||{})); if(error)throw error; return data; }
@@ -95,9 +95,9 @@ function render(){
   document.getElementById('foot').textContent=authed?'Volt · one passphrase unlocks this. Keep it private; share only with trusted ops.':'';
   if(!authed){ renderLogin(); return; }
   const t=S.tab||'overview';
-  document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}${k==='rent'&&S.rentN?'<span class="b">'+S.rentN+'</span>':''}</button>`).join('');
+  document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab ${t===k?'on':''}" data-tab="${k}">${l}${k==='pending'&&S.pendN?'<span class="b">'+S.pendN+'</span>':''}${k==='pro'&&S.proN?'<span class="b">'+S.proN+'</span>':''}${k==='trackers'&&S.trkN?'<span class="b">'+S.trkN+'</span>':''}${k==='rent'&&S.rentN?'<span class="b">'+S.rentN+'</span>':''}${k==='hc'&&S.hcN?'<span class="b">'+S.hcN+'</span>':''}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
-  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,btc:vBtc,k3:vK3,rent:vRent,global:vGlobal}[t]||vOverview)();
+  ({overview:vOverview,pending:vPending,pro:vPro,trackers:vTrackers,listings:vListings,inbox:vInbox,bank:vBank,btc:vBtc,k3:vK3,rent:vRent,hc:vHc,global:vGlobal}[t]||vOverview)();
 }
 
 function renderLogin(){
@@ -682,6 +682,35 @@ async function vRent(){
     if(t.ro==='stop'&&!confirm('End the pass for '+t.n+'? Their tenants can still pay.'))return; b.disabled=true;const r=await call('/admin-set',x);b.disabled=false;
     if(r.error)rentErr=r.error;else rentOk=x.do==='ok'?'They are in. K3 told them.':x.do==='no'?'K3 told them not now.':'Pass ended. K3 told them.';
     if(r.error&&t.ro==='new'){alert(r.error);rentErr='';return} await vRent();window.scrollTo(0,0)});
+}
+// HC: what timber sells where and for how much, who the big yards are, the two plans counted apart, and HC Market money to send.
+let hcErr='',hcOk='';
+async function vHc(){
+  const el=document.getElementById('scr'),e=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),who=p=>'0'+String(p||'').slice(3),day=x=>x?new Date(x).toLocaleDateString('en-KE',{day:'numeric',month:'short'}):'',K=n=>'KES '+fmt(Math.round(n||0));
+  const call=(fn,p,b)=>fetch(CFG.supabaseUrl+'/functions/v1/'+fn+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({secret:S.secret},b||{}))}).then(r=>r.json()).catch(()=>({error:'No connection. Try again.'}));
+  if(!el.querySelector('#hcin'))el.innerHTML='<h1>HC</h1><div class="empty">Loading…</div>';
+  const [d,m]=await Promise.all([call('hc','/admin-stats'),call('hcmarket','/admin-market')]); if((S.tab||'')!=='hc')return;
+  if(d.error||m.error){el.innerHTML='<h1>HC</h1><div class="err">'+e(d.error||m.error)+'</div><button class="btn" id="htry">Try again</button>';document.getElementById('htry').onclick=vHc;return}
+  const pay=m.orders.filter(o=>o.status==='done'&&o.release&&!o.release_ref),back=m.orders.filter(o=>o.refund&&!o.refund_ref),bad=m.orders.filter(o=>o.status==='dispute'),n=pay.length+back.length+bad.length+m.reports.length; S.hcN=n; save(); const tb=document.querySelector('[data-tab="hc"]'); if(tb)tb.innerHTML='HC'+(n?'<span class="b">'+n+'</span>':'');
+  const line=(a,b)=>`<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)"><span>${a}</span><b style="text-align:right;font-variant-numeric:tabular-nums">${b}</b></div>`,inp='width:100%;padding:12px;margin:8px 0;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;font-size:16px',H=t=>`<h3 style="margin:22px 0 8px">${t}</h3>`,A1=d.app,P=d.plans,G={}; d.woods.forEach(w=>(G[w.wood]=G[w.wood]||[]).push(w));
+  const ordr=(o,b)=>`<div class="card"><h3>${e(o.code)} · ${K(o.total)}</h3><div class="meta">${e(o.what)}<br>Shop: ${e(o.shop)} ${o.shop_phone}<br>Buyer: ${e(o.buyer)} ${o.buyer_phone}${b}</div></div>`;
+  el.innerHTML=`<h1>HC</h1><div id="hcin"></div>${hcErr?`<div class="err">${e(hcErr)}</div>`:''}${hcOk?`<div class="card"><div class="meta" style="color:var(--green)">${e(hcOk)}</div></div>`:''}
+  ${pay.length?H('Pay these shops · '+pay.length)+pay.map((o,i)=>ordr(o,`<br><b>Send ${K(o.release)}</b> to ${o.acct?e((o.acct.way==='mpesa'?'M-Pesa':o.acct.bank)+' '+o.acct.num+', '+o.acct.name):'M-Pesa '+o.shop_phone+' (no account saved)'}<input id="hr${i}" placeholder="Code from the message" style="${inp}"><button class="btn ok" data-hs="release" data-id="${o.id}" data-f="hr${i}">I sent it</button>`)).join(''):''}
+  ${back.length?H('Send these back · '+back.length)+back.map((o,i)=>ordr(o,`<br><b>Send ${K(o.refund)}</b> back to M-Pesa ${o.buyer_phone}<input id="hb${i}" placeholder="Code from the message" style="${inp}"><button class="btn ok" data-hs="refund" data-id="${o.id}" data-f="hb${i}">I sent it</button>`)).join(''):''}
+  ${bad.length?H('Problems to decide · '+bad.length)+bad.map((o,i)=>ordr(o,`<br>“${e(o.problem)}”<br>Call both first. Then: how much goes back to the buyer? The rest goes to the shop.<input id="hd${i}" inputmode="numeric" placeholder="0 to ${o.paid}" style="${inp}"><button class="btn no" data-hs="decide" data-id="${o.id}" data-f="hd${i}">Decide</button>`)).join(''):''}
+  ${m.reports.length?H('Reported posts · '+m.reports.length)+m.reports.map(r=>{const it=m.items.find(x=>x.id===r.item);return `<div class="card"><h3>${e(it?it.title:'Post')}</h3><div class="meta">“${e(r.why)}”<br><a href="/hc/market/?i=${r.item}" target="_blank">Look at it</a></div><div class="row2"><button class="btn no" data-hi="1" data-id="${r.item}" data-rp="${r.id}">Close the post</button><button class="btn" data-hi="" data-id="${r.item}" data-rp="${r.id}">It's fine</button></div></div>`}).join(''):''}
+  ${H('The two plans')}<div class="card">${line('KES 1,500 · counting with a checker',P.hc+' open')}${line('This month',K(P.hc_month))}${line('All time',K(P.hc_ksh))}${line('Yours, 20%',K(d.split.mine))}${line('Still to send HC\'s owner',K(d.split.owner_owed))}</div><div class="card">${line('KES 500 · posting in HC Market',P.market+' open')}${line('This month',K(P.market_month))}${line('All time',K(P.market_ksh))}</div><p style="color:var(--mut);font-size:13px;line-height:1.5">Kept apart, before Paystack's fee. One plan never opens the other.</p>
+  ${d.who.length?`<details class="card"><summary>Who pays, and until when · ${d.who.length}</summary>${d.who.map(w=>line(e(w.name||who(w.phone))+'<br><span class="meta">'+who(w.phone)+' · '+(w.product==='hc'?'1,500':'500')+' · paid '+w.paid+'×</span>',(new Date(w.until)>new Date()?'':'ended ')+day(w.until))).join('')}</details>`:''}
+  ${H('How HC is doing')}<div class="card">${line('Tallies started',fmt(A1.started))}${line('Last 7 days',fmt(A1.week))}${line('A checker joined',fmt(A1.joined))}${line('Sealed',fmt(A1.sealed)+(A1.started?' · '+Math.round(A1.sealed/A1.started*100)+'%':''))}${line('Paid in full',fmt(A1.paid))}${line('Logs written',fmt(A1.logs))}${line('Logs corrected by both',fmt(A1.fixed))}${line('Board feet sealed',fmt(A1.bf))}${line('Money agreed',K(A1.ksh))}${line('People on tallies',fmt(A1.people))}${line('Counting alone, backed up',fmt(A1.free))}</div>
+  ${H('Which timber sells where')}${Object.keys(G).length?Object.entries(G).map(([w,L])=>`<div class="card"><h3>${e(w)}</h3>${L.map(x=>line(e(x.place)+'<br><span class="meta">'+fmt(x.bf)+' bf · '+x.n+' tall'+(x.n===1?'y':'ies')+'</span>','about '+fmt(x.avg)+' /bf<br><span class="meta">'+(x.lo===x.hi?'':fmt(x.lo)+' to '+fmt(x.hi))+'</span>')).join('')}</div>`).join(''):'<div class="empty">Shows after the first sealed tally.</div>'}
+  ${H('Top yards')}${d.yards.length?'<div class="card">'+d.yards.map((y,i)=>line((i+1)+'. '+e(y.name)+'<br><span class="meta">'+e(y.place)+' · '+who(y.phone)+' · '+y.n+'</span>',fmt(y.bf)+' bf<br><span class="meta">'+K(y.ksh)+'</span>')).join('')+'</div>':'<div class="empty">None yet.</div>'}
+  ${d.ways.length?H('How people paid')+'<div class="card">'+d.ways.map(w=>line(e(w.way),K(w.ksh)+' · '+w.n)).join('')+'</div>':''}
+  ${H('HC Market')}<div class="card">${line('Shops',d.market.shops)}${line('Posts showing',d.market.items)}${line('Orders',d.market.orders)}${line('Money K3 is holding',K(d.market.held))}${line('Finished',d.market.done+' · '+K(d.market.done_ksh))}</div>
+  ${m.shops.map(s=>`<div class="card"><h3>${e(s.name)}</h3><div class="meta">${who(s.phone)} · ${e(s.area)} · ${s.items} post${s.items===1?'':'s'}${s.hidden?' · CLOSED':''}</div><div class="row2"><button class="btn ${s.checked?'':'ok'}" data-hp="check" data-p="${s.phone}" data-on="${s.checked?'':1}">${s.checked?'Remove the check':'I visited. Mark checked'}</button><button class="btn no" data-hp="hide" data-p="${s.phone}" data-on="${s.hidden?'':1}">${s.hidden?'Open it again':'Close the shop'}</button></div></div>`).join('')}`;
+  hcErr=hcOk=''; const go2=async(b,fn,p,x,ok)=>{b.disabled=true;const r=await call(fn,p,x);if(r.error)hcErr=r.error;else hcOk=ok;await vHc();window.scrollTo(0,0)};
+  el.querySelectorAll('[data-hs]').forEach(b=>b.onclick=()=>{const v=document.getElementById(b.dataset.f).value.trim(),t=b.dataset.hs;if(!v){hcErr=t==='decide'?'Say how much goes back. 0 is an answer too.':'Add the code first.';return vHc()}go2(b,'hcmarket','/admin-settle',{do:t,id:b.dataset.id,...(t==='decide'?{refund:Number(v.replace(/[, ]/g,''))}:{ref:v})},t==='decide'?'Decided. K3 told them both.':'Recorded. K3 told them.')});
+  el.querySelectorAll('[data-hp]').forEach(b=>b.onclick=()=>go2(b,'hcmarket','/admin-shop',{do:b.dataset.hp==='check'?'check':'hide',phone:b.dataset.p,on:!!b.dataset.on},'Done.'));
+  el.querySelectorAll('[data-hi]').forEach(b=>b.onclick=()=>go2(b,'hcmarket','/admin-item',{id:b.dataset.id,on:!!b.dataset.hi,report:b.dataset.rp},'Done.'));
 }
 async function vInbox(){
   const el=document.getElementById('scr'); el.innerHTML='<h1>Inbox</h1><div class="empty">Loading…</div>';
